@@ -1,0 +1,49 @@
+{
+  "id": "chat_http_layers",
+  "title": "HTTP & Network Layers",
+  "kind": "teach",
+  "createdAt": "2026-12-03T10:00:00Z",
+  "updatedAt": "2026-12-03T10:20:00Z",
+  "agyConversationId": null,
+  "repoPath": "",
+  "settings": {
+    "model": {
+      "provider": "antigravity-cli",
+      "id": "gemini-4-neon-high"
+    },
+    "thinkingLevel": "medium"
+  },
+  "usage": {
+    "inputTokens": 2400,
+    "outputTokens": 410
+  },
+  "planTree": {
+    "nodes": [],
+    "edges": [],
+    "version": 0
+  },
+  "messages": [
+    {
+      "id": "net0",
+      "role": "user",
+      "createdAt": "10:00",
+      "parts": [
+        {
+          "type": "text",
+          "text": "How do TCP reliability and HTTP idempotency interact during retries?"
+        }
+      ]
+    },
+    {
+      "id": "net1",
+      "role": "assistant",
+      "createdAt": "10:02",
+      "parts": [
+        {
+          "type": "text",
+          "text": "TCP recovers packet drops inside a single connection, whereas HTTP idempotency protects application state when an entire request must be retried across a broken connection."
+        }
+      ]
+    }
+  ]
+}

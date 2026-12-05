@@ -1,0 +1,4 @@
+name = "LearnHarness-0.4.0-x64-setup"
+purpose = "own_or_authorized"
+format_version = 1
+allowed_tools = []

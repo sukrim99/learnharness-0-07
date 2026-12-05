@@ -1,0 +1,36 @@
+# Rahasia & kredensial (WAJIB)
+.env
+.env.*
+!.env.example
+auth.json
+*.pem
+*.key
+
+.codegraph/
+
+
+# Dependencies
+node_modules/
+app/web/node_modules/
+.venv/
+venv/
+app/__pycache__/
+__pycache__/
+# Hasil build & installer
+dist/
+build/
+.next/
+out/
+release/
+*.exe
+*.zip
+*.dmg
+
+# Log, cache & file sistem
+*.log
+.cache/
+.DS_Store
+Thumbs.db
+*.db-wal
+*.db-shm
+*.db

@@ -1,0 +1,93 @@
+{
+  "id": "chat_linear_algebra",
+  "title": "Linear Algebra Foundations",
+  "kind": "teach",
+  "createdAt": "2026-12-04T14:00:00Z",
+  "updatedAt": "2026-12-05T08:56:21Z",
+  "agyConversationId": null,
+  "repoPath": "",
+  "settings": {
+    "model": {
+      "provider": "antigravity-cli",
+      "id": "gemini-4-neon-high"
+    },
+    "thinkingLevel": "medium"
+  },
+  "usage": {
+    "inputTokens": 3100,
+    "outputTokens": 520
+  },
+  "planTree": {
+    "version": 1,
+    "nodes": [
+      {
+        "id": "vec-space",
+        "title": "Vector spaces & linear maps"
+      },
+      {
+        "id": "eig",
+        "title": "Eigenvectors as invariant axes"
+      },
+      {
+        "id": "spec",
+        "title": "Spectral decomposition"
+      }
+    ],
+    "edges": [
+      {
+        "from": "vec-space",
+        "to": "eig"
+      },
+      {
+        "from": "eig",
+        "to": "spec"
+      }
+    ]
+  },
+  "messages": [
+    {
+      "id": "la0",
+      "role": "user",
+      "createdAt": "14:00",
+      "parts": [
+        {
+          "type": "text",
+          "text": "Why do symmetric matrices always decouple along perpendicular axes?"
+        }
+      ]
+    },
+    {
+      "id": "la1",
+      "role": "assistant",
+      "createdAt": "14:02",
+      "parts": [
+        {
+          "type": "text",
+          "text": "Every finite-dimensional linear map becomes a concrete matrix once you fix a basis. In an arbitrary basis, coordinates mix together; in an orthogonal eigenbasis, each axis simply scales independently by its eigenvalue."
+        },
+        {
+          "type": "tool-probe_done",
+          "toolCallId": "call_la_probe",
+          "state": "output-available",
+          "input": {
+            "goal": "Understand spectral theorem intuition"
+          },
+          "output": {
+            "ok": true
+          }
+        }
+      ]
+    },
+    {
+      "id": "m_ff9e04d353",
+      "role": "user",
+      "createdAt": "15:56",
+      "parts": [
+        {
+          "type": "text",
+          "text": "hallo"
+        }
+      ]
+    }
+  ]
+}

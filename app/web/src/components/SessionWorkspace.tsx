@@ -1,0 +1,652 @@
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type KeyboardEvent,
+} from "react";
+import {
+  AlertCircle,
+  Check,
+  ChevronDown,
+  ChevronRight,
+  Code2,
+  GitBranch,
+  Loader2,
+  Pencil,
+  RotateCcw,
+  Send,
+  Sparkles,
+  Square,
+  X,
+} from "lucide-react";
+import {
+  THINKING_LEVELS,
+  formatTokensExact,
+  phaseAt3,
+} from "../lib/domain";
+import { cn } from "../lib/utils";
+import type {
+  AgyModel,
+  AskQuestionVerdict,
+  ChatSession,
+  MessagePart,
+  Phase,
+  QuizVerdict,
+  ThinkingLevel,
+} from "../types/api";
+import { PlanTreeSvg } from "./PlanTreeSvg";
+import { ProseMarkdown } from "./ProseMarkdown";
+import { QuizCard } from "./QuizCard";
+
+interface SessionWorkspaceProps {
+  chat: ChatSession;
+  isRunning: boolean;
+  streamingText: string;
+  turnError: string | null;
+  models: AgyModel[];
+  compactionThreshold: number;
+  sessionNameSerif: boolean;
+  attachedRepoPath: string;
+  codegraphContext: string;
+  onDetachRepo: () => void;
+  onDismissError: () => void;
+  onRenameChat: (title: string) => Promise<void>;
+  onUpdateChatSettings: (modelId: string, effort: ThinkingLevel) => Promise<void>;
+  onSendMessage: (text: string) => Promise<void>;
+  onSubmitAnswer: (toolCallId: string, verdict: QuizVerdict | AskQuestionVerdict) => Promise<void>;
+  onRetryTurn: () => Promise<void>;
+  onAbortTurn: () => Promise<void>;
+  onExtractChat: () => Promise<void>;
+  onOpenCodeGraph: () => void;
+}
+
+const PHASES: Array<{ id: Phase; label: string }> = [
+  { id: "probe", label: "Probe" },
+  { id: "plan", label: "Plan" },
+  { id: "teach", label: "Teach" },
+];
+
+function CodeGraphToolDisclosure({ part }: { part: MessagePart }) {
+  const [open, setOpen] = useState(false);
+  const inp = part.input ?? {};
+  const out = part.output ?? {};
+  const query = typeof inp.query === "string" ? inp.query : "repository";
+  const outputText = typeof out.output === "string" ? out.output : "";
+  const files = Array.isArray(out.files) ? out.files.map(String) : [];
+
+  return (
+    <div className="my-2.5 rounded-lg border border-border-hairline bg-surface-2">
+      <button
+        type="button"
+        onClick={() => setOpen((v) => !v)}
+        aria-expanded={open}
+        className="flex w-full items-center justify-between gap-2 px-3 py-2 text-left text-[12px] transition-colors hover:bg-surface-3/60"
+      >
+        <span className="flex min-w-0 items-center gap-2">
+          <Code2 className="h-3.5 w-3.5 shrink-0 text-amber" strokeWidth={1.75} aria-hidden="true" />
+          <span className="font-medium text-fg">CodeGraph explore</span>
+          <span className="truncate font-mono text-[11.5px] text-fg-muted">{query}</span>
+        </span>
+        <span className="flex shrink-0 items-center gap-2">
+          {files.length > 0 ? (
+            <span className="font-mono text-[11px] text-fg-muted tabular-nums">
+              {files.length} files
+            </span>
+          ) : null}
+          {open ? (
+            <ChevronDown className="h-3.5 w-3.5 text-fg-muted" strokeWidth={1.75} aria-hidden="true" />
+          ) : (
+            <ChevronRight className="h-3.5 w-3.5 text-fg-muted" strokeWidth={1.75} aria-hidden="true" />
+          )}
+        </span>
+      </button>
+      {open ? (
+        <div className="border-t border-border-hairline bg-surface-0 p-3">
+          {files.length > 0 ? (
+            <div className="mb-2 flex flex-wrap gap-1.5">
+              {files.slice(0, 8).map((f) => (
+                <span
+                  key={f}
+                  className="rounded border border-border-hairline bg-surface-2 px-1.5 py-0.5 font-mono text-[10.5px] text-fg-muted"
+                >
+                  {f}
+                </span>
+              ))}
+            </div>
+          ) : null}
+          <pre className="max-h-60 overflow-auto font-mono text-[11.5px] leading-relaxed text-fg whitespace-pre-wrap">
+            {outputText || "No code snippet captured."}
+          </pre>
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+export function SessionWorkspace({
+  chat,
+  isRunning,
+  streamingText,
+  turnError,
+  models,
+  compactionThreshold,
+  sessionNameSerif,
+  attachedRepoPath,
+  codegraphContext,
+  onDetachRepo,
+  onDismissError,
+  onRenameChat,
+  onUpdateChatSettings,
+  onSendMessage,
+  onSubmitAnswer,
+  onRetryTurn,
+  onAbortTurn,
+  onExtractChat,
+  onOpenCodeGraph,
+}: SessionWorkspaceProps) {
+  const [planOpen, setPlanOpen] = useState(true);
+  const [editingTitle, setEditingTitle] = useState(false);
+  const [titleDraft, setTitleDraft] = useState(chat.title);
+  const [composerText, setComposerText] = useState("");
+  const [sending, setSending] = useState(false);
+  const [extracting, setExtracting] = useState(false);
+
+  const streamEndRef = useRef<HTMLDivElement>(null);
+  const composerRef = useRef<HTMLTextAreaElement>(null);
+  const titleInputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    setTitleDraft(chat.title);
+    setEditingTitle(false);
+  }, [chat.id, chat.title]);
+
+  useEffect(() => {
+    if (editingTitle && titleInputRef.current) {
+      titleInputRef.current.focus();
+      titleInputRef.current.select();
+    }
+  }, [editingTitle]);
+
+  useEffect(() => {
+    streamEndRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
+  }, [chat.messages.length, streamingText]);
+
+  const currentPhase = useMemo(() => phaseAt3(chat.messages), [chat.messages]);
+  const phaseIdx = PHASES.findIndex((p) => p.id === currentPhase);
+
+  const activeModelId = chat.settings?.model?.id || models[0]?.id || "gemini-4-neon-high";
+  const activeEffort: ThinkingLevel = chat.settings?.thinkingLevel || "medium";
+  const effectiveRepo = attachedRepoPath || chat.repoPath || "";
+
+  const totalTokens =
+    (chat.usage?.inputTokens ?? 0) + (chat.usage?.outputTokens ?? 0);
+
+  // Determine the latest pending quiz/question toolCallId for [1]-[9] shortcuts
+  const latestPendingToolId = useMemo(() => {
+    for (let i = chat.messages.length - 1; i >= 0; i--) {
+      const parts = chat.messages[i]?.parts ?? [];
+      for (let j = parts.length - 1; j >= 0; j--) {
+        const p = parts[j];
+        if (
+          (p.type === "tool-quiz" || p.type === "tool-ask_user_question") &&
+          p.state !== "output-available" &&
+          p.toolCallId
+        ) {
+          return p.toolCallId;
+        }
+      }
+    }
+    return null;
+  }, [chat.messages]);
+
+  const handleSend = async () => {
+    const clean = composerText.trim();
+    if (!clean || isRunning || sending) return;
+    setSending(true);
+    setComposerText("");
+    try {
+      await onSendMessage(clean);
+    } finally {
+      setSending(false);
+    }
+  };
+
+  const handleComposerKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
+    if (e.key === "Enter" && !e.shiftKey) {
+      e.preventDefault();
+      void handleSend();
+    }
+  };
+
+  const placeholderText = isRunning
+    ? "Teacher is responding…"
+    : currentPhase === "probe"
+      ? "Reply to the Prober…"
+      : currentPhase === "plan"
+        ? "Confirm the plan or ask to adjust…"
+        : "Ask a follow-up question or request the next step…";
+
+  return (
+    <div className="flex h-full min-w-0 flex-1 overflow-hidden bg-surface-1">
+      <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
+        {/* Sticky Glass Header */}
+        <header className="lh-glass z-10 flex h-[52px] shrink-0 items-center justify-between gap-3 border-b border-border-hairline px-4">
+          <div className="flex min-w-0 flex-1 items-center gap-2.5">
+            {editingTitle ? (
+              <input
+                ref={titleInputRef}
+                type="text"
+                value={titleDraft}
+                onChange={(e) => setTitleDraft(e.target.value)}
+                aria-label="Edit session title"
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") {
+                    const trimmed = titleDraft.trim();
+                    if (trimmed && trimmed !== chat.title) {
+                      void onRenameChat(trimmed);
+                    }
+                    setEditingTitle(false);
+                  } else if (e.key === "Escape") {
+                    setTitleDraft(chat.title);
+                    setEditingTitle(false);
+                  }
+                }}
+                onBlur={() => {
+                  const trimmed = titleDraft.trim();
+                  if (trimmed && trimmed !== chat.title) {
+                    void onRenameChat(trimmed);
+                  }
+                  setEditingTitle(false);
+                }}
+                className="h-8 w-64 max-w-full rounded border border-amber bg-surface-0 px-2 text-[16px] font-bold text-fg focus:outline-none"
+              />
+            ) : (
+              <button
+                type="button"
+                onClick={() => setEditingTitle(true)}
+                title="Click to rename session"
+                className="group flex min-w-0 items-center gap-1.5 rounded px-1 py-0.5 text-left transition-colors hover:bg-surface-2"
+              >
+                <h1
+                  className={cn(
+                    "truncate text-[18px] font-bold tracking-[-0.015em] text-fg",
+                    sessionNameSerif ? "font-serif" : "font-sans"
+                  )}
+                >
+                  {chat.title}
+                </h1>
+                <Pencil
+                  className="h-3.5 w-3.5 shrink-0 text-fg-muted opacity-0 transition-opacity group-hover:opacity-100"
+                  strokeWidth={1.75}
+                  aria-hidden="true"
+                />
+              </button>
+            )}
+
+            {effectiveRepo ? (
+              <span className="hidden items-center gap-1 rounded-md border border-border-hairline bg-surface-2 px-2 py-0.5 font-mono text-[11px] text-fg-muted lg:inline-flex">
+                <Code2 className="h-3 w-3 text-amber" strokeWidth={1.75} aria-hidden="true" />
+                <span className="max-w-[140px] truncate">{effectiveRepo}</span>
+                {attachedRepoPath ? (
+                  <button
+                    type="button"
+                    onClick={onDetachRepo}
+                    aria-label="Detach CodeGraph repository"
+                    className="ml-0.5 inline-flex h-4 w-4 items-center justify-center rounded hover:text-fg"
+                  >
+                    <X className="h-3 w-3" strokeWidth={2} aria-hidden="true" />
+                  </button>
+                ) : null}
+              </span>
+            ) : null}
+          </div>
+
+          {/* 3-Step Visual Stepper: Probe > Plan > Teach */}
+          <nav aria-label="Session phase" className="hidden items-center gap-1.5 md:flex">
+            {PHASES.map((step, idx) => {
+              const isDone = idx < phaseIdx;
+              const isActive = idx === phaseIdx;
+              return (
+                <div key={step.id} className="flex items-center gap-1.5">
+                  {idx > 0 ? (
+                    <ChevronRight className="h-3.5 w-3.5 text-fg-muted/50" strokeWidth={1.75} aria-hidden="true" />
+                  ) : null}
+                  <span
+                    aria-current={isActive ? "step" : undefined}
+                    className={cn(
+                      "inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[12px] font-medium",
+                      isActive && "border border-amber/40 bg-amber/12 text-fg",
+                      isDone && "text-fg-muted",
+                      !isDone && !isActive && "text-fg-muted/65"
+                    )}
+                  >
+                    {isDone ? (
+                      <Check className="h-3.5 w-3.5 text-success" strokeWidth={2.25} aria-hidden="true" />
+                    ) : (
+                      <span
+                        className={cn(
+                          "h-1.5 w-1.5 rounded-full",
+                          isActive ? "bg-amber" : "bg-fg-muted/40"
+                        )}
+                      />
+                    )}
+                    <span>{step.label}</span>
+                  </span>
+                </div>
+              );
+            })}
+          </nav>
+
+          {/* Header Actions */}
+          <div className="flex shrink-0 items-center gap-1.5">
+            <button
+              type="button"
+              onClick={onOpenCodeGraph}
+              className="inline-flex h-7 items-center gap-1.5 rounded-md border border-border-hairline bg-surface-2 px-2.5 text-[12px] font-medium text-fg transition-colors hover:bg-surface-3"
+            >
+              <Code2 className="h-3.5 w-3.5 text-amber" strokeWidth={1.75} aria-hidden="true" />
+              <span className="hidden sm:inline">CodeGraph</span>
+            </button>
+
+            <button
+              type="button"
+              disabled={extracting}
+              onClick={async () => {
+                setExtracting(true);
+                try {
+                  await onExtractChat();
+                } finally {
+                  setExtracting(false);
+                }
+              }}
+              className="inline-flex h-7 items-center gap-1.5 rounded-md border border-border-hairline bg-surface-2 px-2.5 text-[12px] font-medium text-fg transition-colors hover:bg-surface-3 disabled:opacity-45"
+            >
+              <Sparkles className="h-3.5 w-3.5 text-amber" strokeWidth={1.75} aria-hidden="true" />
+              <span className="hidden sm:inline">Extract</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setPlanOpen((v) => !v)}
+              aria-pressed={planOpen}
+              aria-label="Toggle Plan DAG panel"
+              className={cn(
+                "inline-flex h-7 items-center gap-1.5 rounded-md border px-2.5 text-[12px] font-medium transition-colors",
+                planOpen
+                  ? "border-amber/40 bg-amber/12 text-fg"
+                  : "border-border-hairline bg-surface-2 text-fg-muted hover:bg-surface-3 hover:text-fg"
+              )}
+            >
+              <GitBranch className="h-3.5 w-3.5" strokeWidth={1.75} aria-hidden="true" />
+              <span className="hidden sm:inline">Plan</span>
+            </button>
+          </div>
+        </header>
+
+        {/* Centered 68ch Editorial Reading Stream */}
+        <div className="min-h-0 flex-1 overflow-y-auto px-5 py-6">
+          <div className="mx-auto w-full max-w-[68ch] space-y-6 pb-8">
+            {chat.messages.length === 0 && !isRunning ? (
+              <div className="rounded-lg border border-border-hairline bg-surface-2 p-5 text-[13.5px] text-fg-muted">
+                Start the conversation below. The Prober will bracket what you already know before building a lesson plan.
+              </div>
+            ) : null}
+
+            {chat.messages.map((msg) => {
+              if (msg.role === "user") {
+                const visibleTexts = (msg.parts ?? [])
+                  .filter((p) => p.type === "text" && typeof p.text === "string")
+                  .map((p) => p.text!.trim())
+                  .filter(
+                    (t) =>
+                      t.length > 0 &&
+                      !t.startsWith("Learner answered toolCallId=")
+                  );
+                if (visibleTexts.length === 0) return null;
+
+                return (
+                  <div key={msg.id} className="flex justify-end">
+                    <div className="max-w-[85%] rounded-lg border border-border-hairline bg-surface-2 px-4 py-2.5 text-[14.5px] leading-relaxed text-fg">
+                      <ProseMarkdown content={visibleTexts.join("\n\n")} />
+                    </div>
+                  </div>
+                );
+              }
+
+              // Assistant turn
+              return (
+                <article key={msg.id} className="space-y-3">
+                  {(msg.parts ?? []).map((part, idx) => {
+                    if (part.type === "text" && part.text) {
+                      return <ProseMarkdown key={`${msg.id}-txt-${idx}`} content={part.text} />;
+                    }
+                    if (part.type === "tool-codegraph") {
+                      return <CodeGraphToolDisclosure key={part.toolCallId ?? idx} part={part} />;
+                    }
+                    if (part.type === "tool-probe_done") {
+                      const inp = part.input ?? {};
+                      const goal = typeof inp.goal === "string" ? inp.goal : "Probe complete";
+                      return (
+                        <div
+                          key={part.toolCallId ?? idx}
+                          className="inline-flex items-center gap-2 rounded-md border border-success/30 bg-success/10 px-3 py-1.5 text-[12px] text-fg"
+                        >
+                          <Check className="h-3.5 w-3.5 text-success" strokeWidth={2.25} aria-hidden="true" />
+                          <span className="font-medium">Probe complete:</span>
+                          <span className="text-fg-muted">{goal}</span>
+                        </div>
+                      );
+                    }
+                    if (part.type === "tool-plan_init") {
+                      const out = part.output ?? {};
+                      const ok = out.ok !== false;
+                      const nodeCount = typeof out.nodeCount === "number" ? out.nodeCount : 0;
+                      return (
+                        <div
+                          key={part.toolCallId ?? idx}
+                          className={cn(
+                            "inline-flex items-center gap-2 rounded-md border px-3 py-1.5 text-[12px]",
+                            ok
+                              ? "border-border-hairline bg-surface-2 text-fg-muted"
+                              : "border-danger/40 bg-danger/10 text-danger"
+                          )}
+                        >
+                          <GitBranch className="h-3.5 w-3.5 text-amber" strokeWidth={1.75} aria-hidden="true" />
+                          <span>
+                            {ok
+                              ? `Lesson plan updated (${nodeCount} concepts)`
+                              : `Plan update error: ${String(out.error ?? "invalid DAG")}`}
+                          </span>
+                        </div>
+                      );
+                    }
+                    if (part.type === "tool-quiz" || part.type === "tool-ask_user_question") {
+                      const isQuiz = part.type === "tool-quiz";
+                      const collapseDefault =
+                        isQuiz && currentPhase === "teach" && chat.messages.length > 3;
+                      return (
+                        <QuizCard
+                          key={part.toolCallId ?? `${msg.id}-q-${idx}`}
+                          part={part}
+                          isQuiz={isQuiz}
+                          startCollapsed={collapseDefault}
+                          keyboardActive={part.toolCallId === latestPendingToolId}
+                          onSubmit={onSubmitAnswer}
+                        />
+                      );
+                    }
+                    return null;
+                  })}
+                </article>
+              );
+            })}
+
+            {/* Live Streaming Preview */}
+            {isRunning ? (
+              <div className="space-y-3" aria-live="polite">
+                <div className="flex items-center justify-between rounded-md border border-border-hairline bg-surface-2 px-3 py-2 text-[12px]">
+                  <span className="inline-flex items-center gap-2 text-fg-muted">
+                    <Loader2 className="h-3.5 w-3.5 animate-spin text-amber" strokeWidth={2} aria-hidden="true" />
+                    <span>Thinking and streaming…</span>
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => void onAbortTurn()}
+                    className="inline-flex h-6 items-center gap-1 rounded border border-border-hairline bg-surface-0 px-2 text-[11.5px] font-medium text-fg transition-colors hover:border-danger/50 hover:text-danger"
+                  >
+                    <Square className="h-3 w-3 fill-current" aria-hidden="true" />
+                    <span>Stop</span>
+                  </button>
+                </div>
+                {streamingText ? <ProseMarkdown content={streamingText} /> : null}
+              </div>
+            ) : null}
+
+            {/* Inline Dismissible Error Banner */}
+            {turnError ? (
+              <div
+                role="alert"
+                className="flex items-start justify-between gap-3 rounded-lg border border-danger/40 bg-danger/10 p-3.5 text-[13px]"
+              >
+                <div className="flex min-w-0 items-start gap-2.5">
+                  <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-danger" strokeWidth={2} aria-hidden="true" />
+                  <div className="min-w-0">
+                    <div className="font-semibold text-fg">Turn failed</div>
+                    <div className="mt-0.5 text-fg-muted break-words">{turnError}</div>
+                  </div>
+                </div>
+                <div className="flex shrink-0 items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => void onRetryTurn()}
+                    className="inline-flex h-7 items-center gap-1 rounded-md border border-danger/40 bg-surface-1 px-2.5 text-[12px] font-medium text-fg transition-colors hover:bg-surface-2"
+                  >
+                    <RotateCcw className="h-3 w-3" strokeWidth={2} aria-hidden="true" />
+                    <span>Retry</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={onDismissError}
+                    aria-label="Dismiss error"
+                    className="inline-flex h-7 w-7 items-center justify-center rounded-md text-fg-muted hover:bg-surface-2 hover:text-fg"
+                  >
+                    <X className="h-3.5 w-3.5" strokeWidth={2} aria-hidden="true" />
+                  </button>
+                </div>
+              </div>
+            ) : null}
+
+            <div ref={streamEndRef} />
+          </div>
+        </div>
+
+        {/* Sticky Bottom Composer */}
+        <div className="shrink-0 border-t border-border-hairline bg-surface-1 px-5 py-3">
+          <div className="mx-auto w-full max-w-[68ch]">
+            <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-[11.5px]">
+              <div className="flex items-center gap-2">
+                <label className="visually-hidden" htmlFor="session-model-select">
+                  Session model
+                </label>
+                <select
+                  id="session-model-select"
+                  value={activeModelId}
+                  onChange={(e) => void onUpdateChatSettings(e.target.value, activeEffort)}
+                  className="h-6 rounded border border-border-hairline bg-surface-0 px-1.5 font-mono text-[11px] text-fg focus:border-border-strong focus:outline-none"
+                >
+                  {models.map((m) => (
+                    <option key={m.id} value={m.id}>
+                      {m.label}
+                    </option>
+                  ))}
+                </select>
+
+                <span className="text-fg-muted">Effort:</span>
+                <label className="visually-hidden" htmlFor="session-effort-select">
+                  Session thinking effort
+                </label>
+                <select
+                  id="session-effort-select"
+                  value={activeEffort}
+                  onChange={(e) =>
+                    void onUpdateChatSettings(activeModelId, e.target.value as ThinkingLevel)
+                  }
+                  className="h-6 rounded border border-border-hairline bg-surface-0 px-1.5 font-mono text-[11px] text-fg focus:border-border-strong focus:outline-none"
+                >
+                  {THINKING_LEVELS.map((lvl) => (
+                    <option key={lvl} value={lvl}>
+                      {lvl}
+                    </option>
+                  ))}
+                </select>
+
+                {codegraphContext ? (
+                  <span className="rounded border border-success/35 bg-success/10 px-1.5 py-0.5 font-mono text-[10.5px] text-success">
+                    CodeGraph context attached
+                  </span>
+                ) : null}
+              </div>
+
+              <div className="font-mono text-[11px] text-fg-muted tabular-nums">
+                {formatTokensExact(totalTokens)} / {formatTokensExact(compactionThreshold)} tok
+              </div>
+            </div>
+
+            <div className="flex items-end gap-2 rounded-xl border border-border-strong bg-surface-2 p-2">
+              <textarea
+                ref={composerRef}
+                rows={2}
+                value={composerText}
+                disabled={isRunning}
+                onChange={(e) => setComposerText(e.target.value)}
+                onKeyDown={handleComposerKeyDown}
+                aria-label="Message input"
+                placeholder={placeholderText}
+                className="max-h-36 min-h-[44px] flex-1 resize-none bg-transparent px-2 py-1 text-[14px] text-fg placeholder:text-fg-muted focus:outline-none disabled:opacity-50"
+              />
+              {isRunning ? (
+                <button
+                  type="button"
+                  onClick={() => void onAbortTurn()}
+                  aria-label="Stop response"
+                  className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-lg border border-danger/50 bg-danger/15 px-3 text-[12.5px] font-medium text-danger transition-colors hover:bg-danger/25"
+                >
+                  <Square className="h-3.5 w-3.5 fill-current" aria-hidden="true" />
+                  <span>Stop</span>
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  disabled={!composerText.trim() || sending}
+                  onClick={() => void handleSend()}
+                  aria-label="Send message"
+                  className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-lg bg-fg px-3.5 text-[12.5px] font-semibold text-surface-1 transition-colors hover:bg-white disabled:cursor-not-allowed disabled:opacity-45"
+                >
+                  <Send className="h-3.5 w-3.5" strokeWidth={2} aria-hidden="true" />
+                  <span>Send</span>
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* Collapsible Right SVG DAG Plan Tree */}
+      {planOpen ? (
+        <PlanTreeSvg
+          tree={chat.planTree}
+          messages={chat.messages}
+          onSelectNode={(nodeId, title) => {
+            setComposerText((prev) =>
+              prev.trim()
+                ? `${prev.trim()} (focus on \`${nodeId}\`: ${title})`
+                : `Let's focus on "${title}" (\`${nodeId}\`).`
+            );
+            composerRef.current?.focus();
+          }}
+        />
+      ) : null}
+    </div>
+  );
+}

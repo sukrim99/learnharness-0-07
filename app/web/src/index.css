@@ -1,0 +1,332 @@
+@import "tailwindcss";
+@import "katex/dist/katex.min.css";
+
+@theme {
+  --color-surface-0: #0f0f10;
+  --color-surface-1: #141414;
+  --color-surface-2: #1b1b1d;
+  --color-surface-3: #242427;
+  --color-accent: #2a2a2a;
+  --color-border-hairline: rgba(255, 255, 255, 0.08);
+  --color-border-subtle: #2b2b2b;
+  --color-border-strong: #434343;
+  --color-fg: #e6e6e6;
+  --color-fg-muted: #8d8d8d;
+  --color-amber: #e8b84b;
+  --color-success: #5bb98c;
+  --color-danger: #e06c75;
+
+  --font-sans: "Inter", "Segoe UI", system-ui, -apple-system, sans-serif;
+  --font-serif: "Newsreader", Georgia, Cambria, serif;
+  --font-mono: "JetBrains Mono", "Cascadia Mono", Consolas, monospace;
+}
+
+:root {
+  color-scheme: dark;
+  --lh-prose-size: 16px;
+  --lh-prose-leading: 1.5;
+  --lh-heading-weight: 900;
+  --lh-glass: rgba(24, 24, 27, 0.82);
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  background-color: #141414;
+  color: #e6e6e6;
+  font-family: var(--font-sans);
+  overflow: hidden;
+}
+
+::selection {
+  background: rgba(232, 184, 75, 0.28);
+  color: #e6e6e6;
+}
+
+input,
+textarea {
+  caret-color: #e8b84b;
+}
+
+:focus-visible {
+  outline: 2px solid #e8b84b;
+  outline-offset: 2px;
+}
+
+/* Custom thin dark scrollbars */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: #2b2b2b transparent;
+}
+
+*::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+*::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+*::-webkit-scrollbar-thumb {
+  background-color: #2b2b2b;
+  border-radius: 9999px;
+}
+
+*::-webkit-scrollbar-thumb:hover {
+  background-color: #434343;
+}
+
+/* Native <dialog> modal scroll containment and backdrop styling */
+dialog {
+  color: #e6e6e6;
+  background-color: #1b1b1d;
+  border: 1px solid #434343;
+  padding: 0;
+}
+
+dialog:modal {
+  overscroll-behavior: contain;
+}
+
+dialog::backdrop {
+  background: rgba(0, 0, 0, 0.65);
+  backdrop-filter: blur(4px);
+  overflow: hidden;
+  overscroll-behavior: contain;
+}
+
+/* Visually hidden accessible utility */
+.visually-hidden:where(:not(:focus-within, :active)) {
+  position: absolute !important;
+  clip-path: inset(50%) !important;
+  overflow: hidden !important;
+  width: 1px !important;
+  height: 1px !important;
+  margin: -1px !important;
+  padding: 0 !important;
+  border: 0 !important;
+  white-space: nowrap !important;
+}
+
+/* Glass surface utility */
+.lh-glass {
+  background-color: var(--lh-glass);
+  backdrop-filter: blur(12px);
+}
+
+/* Tabular numerals helper */
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Editorial prose rules */
+.lh-prose {
+  font-size: var(--lh-prose-size);
+  line-height: var(--lh-prose-leading);
+  color: #e6e6e6;
+  overflow-wrap: break-word;
+}
+
+.lh-prose > *:first-child {
+  margin-top: 0;
+}
+
+.lh-prose > *:last-child {
+  margin-bottom: 0;
+}
+
+.lh-prose p {
+  margin-top: 0.75em;
+  margin-bottom: 0.75em;
+}
+
+.lh-prose h1 {
+  font-size: calc(var(--lh-prose-size) * 1.375);
+  font-weight: var(--lh-heading-weight);
+  line-height: 1.25;
+  letter-spacing: -0.02em;
+  margin-top: 1.5em;
+  margin-bottom: 0.5em;
+  color: #e6e6e6;
+}
+
+.lh-prose h2 {
+  font-size: calc(var(--lh-prose-size) * 1.1875);
+  font-weight: 700;
+  line-height: 1.3;
+  letter-spacing: -0.01em;
+  margin-top: 1.4em;
+  margin-bottom: 0.45em;
+  color: #e6e6e6;
+}
+
+.lh-prose h3 {
+  font-size: calc(var(--lh-prose-size) * 1.0625);
+  font-weight: 600;
+  line-height: 1.35;
+  margin-top: 1.2em;
+  margin-bottom: 0.4em;
+  color: #e6e6e6;
+}
+
+.lh-prose ul,
+.lh-prose ol {
+  margin-top: 0.65em;
+  margin-bottom: 0.75em;
+  padding-left: 1.4em;
+}
+
+.lh-prose ul {
+  list-style-type: disc;
+}
+
+.lh-prose ol {
+  list-style-type: decimal;
+}
+
+.lh-prose li {
+  margin-top: 0.3em;
+  margin-bottom: 0.3em;
+}
+
+.lh-prose a {
+  color: #e6e6e6;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  text-decoration-color: rgba(230, 230, 230, 0.35);
+}
+
+.lh-prose a:hover {
+  text-decoration-color: #e8b84b;
+}
+
+/* Callout blockquote: full 1px border + subtle tint, never a one-sided bar */
+.lh-prose blockquote {
+  margin: 1em 0;
+  padding: 0.75em 1em;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  background-color: rgba(255, 255, 255, 0.03);
+  color: #e6e6e6;
+}
+
+.lh-prose blockquote p:first-child {
+  margin-top: 0;
+}
+
+.lh-prose blockquote p:last-child {
+  margin-bottom: 0;
+}
+
+.lh-prose :not(pre) > code {
+  font-family: var(--font-mono);
+  font-size: 0.875em;
+  background-color: #0f0f10;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  padding: 0.12em 0.38em;
+  border-radius: 4px;
+  color: #e6e6e6;
+}
+
+.lh-prose table {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 1em 0;
+  font-size: 0.875rem;
+}
+
+.lh-prose th,
+.lh-prose td {
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  padding: 0.5rem 0.75rem;
+  text-align: left;
+}
+
+.lh-prose th {
+  background-color: #1b1b1d;
+  font-weight: 600;
+  color: #e6e6e6;
+}
+
+.lh-prose hr {
+  border: 0;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  margin: 1.5em 0;
+}
+
+/* Dark KaTeX overrides */
+.katex {
+  color: inherit;
+  font-size: 1.04em;
+}
+
+.katex-display {
+  margin: 0.9em 0;
+  padding: 0.35em 0.25em;
+  overflow-x: auto;
+  overflow-y: hidden;
+}
+
+/* Custom amber range slider */
+.lh-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 4px;
+  border-radius: 9999px;
+  background: #2b2b2b;
+  cursor: pointer;
+}
+
+.lh-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 14px;
+  height: 14px;
+  border-radius: 9999px;
+  background: #e8b84b;
+  border: 2px solid #141414;
+  cursor: pointer;
+}
+
+.lh-slider::-moz-range-thumb {
+  width: 14px;
+  height: 14px;
+  border-radius: 9999px;
+  background: #e8b84b;
+  border: 2px solid #141414;
+  cursor: pointer;
+}
+
+/* Skeleton shimmer */
+@keyframes lh-shimmer {
+  0% {
+    background-position: 200% 0;
+  }
+  100% {
+    background-position: -200% 0;
+  }
+}
+
+.lh-skeleton {
+  background: linear-gradient(90deg, #1b1b1d 25%, #242427 50%, #1b1b1d 75%);
+  background-size: 200% 100%;
+  animation: lh-shimmer 1.6s infinite linear;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+
+  .lh-skeleton {
+    animation: none !important;
+  }
+}

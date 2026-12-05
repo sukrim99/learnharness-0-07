@@ -1,0 +1,82 @@
+{
+  "id": "chat_91cad56e80",
+  "title": "Eigenvector",
+  "kind": "teach",
+  "createdAt": "2026-12-05T09:32:00Z",
+  "updatedAt": "2026-12-05T09:32:45Z",
+  "agyConversationId": "927fb8e9-8c82-4d57-af83-da7d28f55a19",
+  "repoPath": "",
+  "settings": {
+    "model": {
+      "provider": "antigravity-cli",
+      "id": "gemini-4-neon-high"
+    },
+    "thinkingLevel": "high"
+  },
+  "usage": {
+    "inputTokens": 21499,
+    "outputTokens": 1106
+  },
+  "planTree": {
+    "nodes": [],
+    "edges": [],
+    "version": 0
+  },
+  "messages": [
+    {
+      "id": "m_4ac98ac8fb",
+      "role": "user",
+      "createdAt": "16:32",
+      "parts": [
+        {
+          "type": "text",
+          "text": "Teach me deeply about **Eigenvector**: An eigenvector keeps its direction under a linear map and scales only by its eigenvalue."
+        }
+      ]
+    },
+    {
+      "id": "m_813b155104",
+      "role": "assistant",
+      "createdAt": "16:32",
+      "parts": [
+        {
+          "type": "text",
+          "text": "Let's map out where you want to go with eigenvectors first, then I'll do a quick diagnostic check to calibrate our starting point."
+        },
+        {
+          "type": "tool-ask_user_question",
+          "toolCallId": "call_b057de76ca",
+          "state": "input-available",
+          "input": {
+            "tool": "ask_user_question",
+            "question": "What concrete outcome are you aiming for with eigenvectors in this session?",
+            "options": [
+              {
+                "label": "Geometric intuition & linear maps",
+                "value": "geometric_intuition",
+                "description": "See why invariant directions exist, how transformations stretch/flip space, and what complex or repeated eigenvalues look like."
+              },
+              {
+                "label": "Algebraic mastery & proofs",
+                "value": "algebraic_mastery",
+                "description": "Compute characteristic polynomials, eigenspaces, diagonalization, and prove key theorems (spectral theorem, algebraic vs. geometric multiplicity)."
+              },
+              {
+                "label": "ML & data applications",
+                "value": "ml_applications",
+                "description": "Connect eigenvectors directly to PCA, covariance matrices, SVD, spectral clustering, and Markov chains / PageRank."
+              },
+              {
+                "label": "Dynamical systems & physics",
+                "value": "dynamical_systems",
+                "description": "Use eigen-decomposition to solve coupled ODEs, analyze stability, normal modes, or quantum observables."
+              }
+            ]
+          }
+        }
+      ]
+    }
+  ],
+  "agyLastPhase": "probe",
+  "agyLastPlanVersion": 0
+}
