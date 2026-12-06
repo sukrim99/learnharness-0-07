@@ -43,9 +43,10 @@ WindowsApps `python.exe` in `PATH` fails with `os error 1920` inside the sandbox
 
 ## Git & GitHub Sync
 
-- **Remote:** `origin` -> `https://github.com/sukrim99/learnharness-0-4-0-x64-setup.git` (branch `main`, `core.hooksPath = .githooks`).
-- **After every verified change:** Stage relevant changes, commit with a concise English message, and verify `origin/main` is updated. `.githooks/post-commit` auto-pushes outside the sandbox; if committing inside the sandbox, follow up with `git push origin main` (`BypassSandbox: true`).
-- **Manual sync:** Users can run `.\scripts\sync_github.ps1 "commit message"` to stage, commit, and push in one command.
+- **Remote:** `origin` -> `https://github.com/sukrim99/learnharness-0-4-0-x64-setup.git` (default branch `main`, `core.hooksPath = .githooks`).
+- **Branch policy:** Never commit or push updates directly to `main`. Always create/use a dedicated non-`main` branch (e.g. `feat/*`, `fix/*`, `chore/*`, `docs/*`) and merge into `main` only via PR or explicit user request.
+- **After every verified change:** Stage relevant changes on your non-`main` branch, commit with a concise English message, and verify `origin/<branch>` is updated. `.githooks/post-commit` auto-pushes non-`main` branches outside the sandbox and skips `main`/`master`.
+- **Manual sync:** Users can run `.\scripts\sync_github.ps1 "commit message"` on a non-`main` branch to stage, commit, and push in one command.
 
 <!-- CODEGRAPH_START -->
 

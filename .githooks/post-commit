@@ -6,11 +6,15 @@ branch=$(git symbolic-ref --short -q HEAD)
 if [ -z "$branch" ]; then
   exit 0
 fi
+if [ "$branch" = "main" ] || [ "$branch" = "master" ]; then
+  echo "[post-commit] Skipping auto-push on protected branch '$branch'. Use a feature/chore branch."
+  exit 0
+fi
 if ! git remote get-url origin >/dev/null 2>&1; then
   exit 0
 fi
 echo "[post-commit] Pushing $branch to origin..."
-if ! git push origin "$branch"; then
-  echo "[post-commit] Auto-push failed (offline or sandbox). Run: git push origin $branch" >&2
+if ! git push -u origin "$branch"; then
+  echo "[post-commit] Auto-push failed (offline or sandbox). Run: git push -u origin $branch" >&2
 fi
 exit 0
