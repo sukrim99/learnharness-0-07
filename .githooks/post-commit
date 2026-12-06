@@ -1,0 +1,16 @@
+#!/bin/sh
+if [ "${LH_SKIP_AUTO_PUSH:-0}" = "1" ]; then
+  exit 0
+fi
+branch=$(git symbolic-ref --short -q HEAD)
+if [ -z "$branch" ]; then
+  exit 0
+fi
+if ! git remote get-url origin >/dev/null 2>&1; then
+  exit 0
+fi
+echo "[post-commit] Pushing $branch to origin..."
+if ! git push origin "$branch"; then
+  echo "[post-commit] Auto-push failed (offline or sandbox). Run: git push origin $branch" >&2
+fi
+exit 0

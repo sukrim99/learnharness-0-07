@@ -20,9 +20,14 @@ from core.settings import (
 
 
 def default_data_dir() -> Path:
+    import sys
     env_dir = os.environ.get("LH_DATA_DIR", "").strip()
     if env_dir:
         return Path(env_dir)
+    if getattr(sys, "frozen", False):
+        appdata = os.environ.get("APPDATA", "").strip()
+        base = Path(appdata) / "LearnHarness" if appdata else Path(sys.executable).resolve().parent
+        return base / "data"
     return Path(__file__).resolve().parent.parent / "data"
 
 
@@ -34,6 +39,8 @@ class AppStorage:
         self.chats_dir = self.root / "chats"
         self.graph_dir = self.root / "graph"
         self.practice_dir = self.root / "practice"
+        self.flashcards_dir = self.root / "flashcards"
+        self.flashcards_file = self.flashcards_dir / "cards.json"
         self.settings_file = self.root / "settings.json"
         self.render_settings_file = self.root / "render-settings.json"
 
@@ -53,6 +60,7 @@ class AppStorage:
         self.chats_dir.mkdir(parents=True, exist_ok=True)
         self.graph_dir.mkdir(parents=True, exist_ok=True)
         self.practice_dir.mkdir(parents=True, exist_ok=True)
+        self.flashcards_dir.mkdir(parents=True, exist_ok=True)
 
     @staticmethod
     def _read_json(path: Path, default: Any = None) -> Any:
@@ -288,3 +296,55 @@ class AppStorage:
     def save_practice_set(self, pset: dict[str, Any]) -> None:
         with self._lock:
             self._write_json_atomic(self.practice_dir / f"{pset['id']}.json", pset)
+
+    # ─── Folders & Flashcards (v0.7.0 Parity) ────────────────────────────────
+
+    def list_folders(self) -> list[str]:
+        with self._lock:
+            folders = {
+                str(c.get("folder") or "").strip()
+                for c in self.list_chats()
+                if str(c.get("folder") or "").strip()
+            }
+            return sorted(folders, key=str.lower)
+
+    def list_flashcards(self) -> list[dict[str, Any]]:
+        with self._lock:
+            raw = self._read_json(self.flashcards_file, default=[])
+            return [c for c in raw if isinstance(c, dict) and c.get("id")] if isinstance(raw, list) else []
+
+    def get_flashcard(self, card_id: str) -> dict[str, Any] | None:
+        with self._lock:
+            for c in self.list_flashcards():
+                if str(c.get("id")) == card_id:
+                    return c
+            return None
+
+    def save_flashcards(self, cards: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        with self._lock:
+            self._write_json_atomic(self.flashcards_file, cards)
+            return cards
+
+    def upsert_flashcard(self, card: dict[str, Any]) -> dict[str, Any]:
+        with self._lock:
+            cards = self.list_flashcards()
+            cid = str(card.get("id") or "")
+            replaced = False
+            for idx, existing in enumerate(cards):
+                if str(existing.get("id")) == cid:
+                    cards[idx] = card
+                    replaced = True
+                    break
+            if not replaced:
+                cards.append(card)
+            self._write_json_atomic(self.flashcards_file, cards)
+            return card
+
+    def delete_flashcard(self, card_id: str) -> bool:
+        with self._lock:
+            cards = self.list_flashcards()
+            kept = [c for c in cards if str(c.get("id")) != card_id]
+            if len(kept) == len(cards):
+                return False
+            self._write_json_atomic(self.flashcards_file, kept)
+            return True

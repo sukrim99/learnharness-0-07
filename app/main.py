@@ -10,7 +10,7 @@ import sys
 from typing import TYPE_CHECKING
 
 # Ensure app/ is on sys.path regardless of working directory
-APP_DIR = Path(__file__).resolve().parent
+APP_DIR = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent))
 if str(APP_DIR) not in sys.path:
     sys.path.insert(0, str(APP_DIR))
 

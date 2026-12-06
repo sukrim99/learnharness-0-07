@@ -18,6 +18,27 @@ COMPACTION_THRESHOLD_FLOOR = 32_000
 PROSE_FONT_MIN = 12
 PROSE_FONT_MAX = 24
 
+BUILT_IN_THEMES = (
+    "dark-editorial",
+    "light-ivory",
+    "catppuccin-mocha",
+    "catppuccin-latte",
+    "rose-pine",
+    "rose-pine-dawn",
+    "gruvbox-dark",
+    "gruvbox-light",
+    "nord-night",
+    "pastel-paper",
+    "tokyo-night",
+)
+TRANSCRIPT_WIDTHS = ("narrow", "standard", "wide")
+DEFAULT_PLUGINS: dict[str, bool] = {
+    "flashcards": True,
+    "codingQuestions": False,
+    "drawingPad": True,
+    "richCodeBlocks": True,
+}
+
 DEFAULT_AGY_SLOTS: dict[str, dict[str, Any]] = {
     "strong": {"model": {"provider": "antigravity-cli", "id": "gemini-4-neon-high"}, "thinkingLevel": "high"},
     "cheap": {"model": {"provider": "antigravity-cli", "id": "gemini-4-carbon-low"}, "thinkingLevel": "low"},
@@ -35,6 +56,9 @@ FACTORY_SETTINGS: dict[str, Any] = {
     },
     "appearance": {
         "mode": "dark",
+        "theme": "dark-editorial",
+        "compactSessionList": False,
+        "transcriptWidth": "standard",
         "background": None,
         "fontFamily": None,
         "proseFontSize": 16,
@@ -43,6 +67,8 @@ FACTORY_SETTINGS: dict[str, Any] = {
     },
     "graph": {"enabled": True, "rendering": True, "extractionChunkTokens": 4096},
     "compaction": {"thresholdTokens": 150_000},
+    "plugins": deepcopy(DEFAULT_PLUGINS),
+    "prompts": {},
 }
 
 NODE_SIZE_LADDER = (0.25, 0.5, 0.75, 1.0, 1.5, 2.0, 3.0, 4.0, 6.0, 8.0, 12.0)
@@ -131,6 +157,17 @@ def _sanitize_role_override(raw: Any) -> dict[str, Any] | None:
     level = raw.get("thinkingLevel")
     if isinstance(level, str) and level in THINKING_LEVELS:
         out["thinkingLevel"] = level
+    if isinstance(raw.get("plugins"), dict):
+        pl_out: dict[str, bool] = {}
+        for k in DEFAULT_PLUGINS:
+            if isinstance(raw["plugins"].get(k), bool):
+                pl_out[k] = raw["plugins"][k]
+        out["plugins"] = pl_out
+
+    if isinstance(raw.get("prompts"), dict):
+        from core.prompts import sanitize_prompt_overrides
+        out["prompts"] = sanitize_prompt_overrides(raw["prompts"])
+
     return out or None
 
 
@@ -149,6 +186,8 @@ def sanitize_user_settings(raw: Any) -> dict[str, Any] | None:
         "appearance",
         "graph",
         "compaction",
+        "plugins",
+        "prompts",
     }
     for k, v in raw.items():
         if k not in known_top:
@@ -204,6 +243,12 @@ def sanitize_user_settings(raw: Any) -> dict[str, Any] | None:
         ap_out: dict[str, Any] = {}
         if ap_raw.get("mode") in ("dark", "light"):
             ap_out["mode"] = ap_raw["mode"]
+        if ap_raw.get("theme") in BUILT_IN_THEMES:
+            ap_out["theme"] = ap_raw["theme"]
+        if isinstance(ap_raw.get("compactSessionList"), bool):
+            ap_out["compactSessionList"] = ap_raw["compactSessionList"]
+        if ap_raw.get("transcriptWidth") in TRANSCRIPT_WIDTHS:
+            ap_out["transcriptWidth"] = ap_raw["transcriptWidth"]
         if "background" in ap_raw:
             ap_out["background"] = ap_raw["background"] if is_hex_color(ap_raw["background"]) else None
         if "fontFamily" in ap_raw:

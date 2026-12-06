@@ -28,62 +28,7 @@ from ui.theme import (
 )
 
 
-def _rects_overlap(a: tuple[float, float, float, float], b: tuple[float, float, float, float], pad: float = 3.0) -> bool:
-    return not (a[2] + pad <= b[0] or b[2] + pad <= a[0] or a[3] + pad <= b[1] or b[3] + pad <= a[1])
-
-
-def compute_label_placements(
-    items: list[dict[str, Any]],
-    occupied: list[tuple[float, float, float, float]] | None = None,
-) -> list[dict[str, Any]]:
-    """
-    Place graph node labels across 4 anchors (below, above, right, left) avoiding overlap.
-    Each item expects: {id, sx, sy, label, node_r, priority, force}.
-    Returns placed items augmented with {tx, ty, anchor, box}.
-    """
-    placed_boxes: list[tuple[float, float, float, float]] = list(occupied or [])
-    ordered = sorted(
-        items,
-        key=lambda it: (1 if it.get("force") else 0, float(it.get("priority", 0.0)), str(it.get("label", ""))),
-        reverse=True,
-    )
-    results: list[dict[str, Any]] = []
-    char_w = 6.2
-    lbl_h = 14.0
-
-    for it in ordered:
-        label = str(it.get("label", ""))
-        if not label:
-            continue
-        sx = float(it["sx"])
-        sy = float(it["sy"])
-        nr = float(it.get("node_r", 4.0))
-        lw = max(24.0, len(label) * char_w)
-        force = bool(it.get("force", False))
-
-        candidates = [
-            ("n", sx, sy + nr + 4.0, (sx - lw * 0.5, sy + nr + 4.0, sx + lw * 0.5, sy + nr + 4.0 + lbl_h)),
-            ("s", sx, sy - nr - 4.0, (sx - lw * 0.5, sy - nr - 4.0 - lbl_h, sx + lw * 0.5, sy - nr - 4.0)),
-            ("w", sx + nr + 6.0, sy, (sx + nr + 6.0, sy - lbl_h * 0.5, sx + nr + 6.0 + lw, sy + lbl_h * 0.5)),
-            ("e", sx - nr - 6.0, sy, (sx - nr - 6.0 - lw, sy - lbl_h * 0.5, sx - nr - 6.0, sy + lbl_h * 0.5)),
-        ]
-
-        chosen: tuple[str, float, float, tuple[float, float, float, float]] | None = None
-        for anchor, tx, ty, box in candidates:
-            if not any(_rects_overlap(box, ob) for ob in placed_boxes):
-                chosen = (anchor, tx, ty, box)
-                break
-
-        if chosen is None and force:
-            chosen = candidates[0]
-
-        if chosen is not None:
-            anchor, tx, ty, box = chosen
-            placed_boxes.append(box)
-            results.append({**it, "tx": tx, "ty": ty, "anchor": anchor, "box": box})
-
-    return results
-
+from core.layout import _rects_overlap, compute_label_placements  # noqa: F401
 
 class KnowledgeGraphCanvas(tk.Frame):
     """Interactive 2D pan/zoom knowledge graph canvas with PIL blurred cluster halos."""

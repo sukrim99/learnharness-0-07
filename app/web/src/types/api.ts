@@ -56,9 +56,53 @@ export interface ChatMessage {
   parts: MessagePart[];
 }
 
+export interface SideThreadEntry {
+  id: string;
+  createdAt: string;
+  citedText?: string;
+  question: string;
+  answer: string;
+  ok: boolean;
+}
+
+export interface FlashcardItem {
+  id: string;
+  front: string;
+  back: string;
+  deck: string;
+  sourceNodeId?: string | null;
+  tags?: string[];
+  state: string;
+  stability: number;
+  difficulty: number;
+  reps: number;
+  lapses: number;
+  intervalDays: number;
+  createdAt: string;
+  lastReview?: string | null;
+  due: string;
+  isDue?: boolean;
+  intervalPreviews?: Record<string, string>;
+}
+
+export interface PromptsPayload {
+  defaults: Record<string, string>;
+  overrides: Record<string, string>;
+  resolved: Record<string, string>;
+}
+
+export interface ObsidianExportBundle {
+  moc: string;
+  files: Record<string, string>;
+  nodeCount: number;
+  chainCount: number;
+}
+
 export interface ChatSession {
   id: string;
   title: string;
+  folder?: string;
+  sideThreads?: SideThreadEntry[];
   kind?: "teach" | "practice" | string;
   createdAt: string;
   updatedAt: string;
@@ -191,6 +235,9 @@ export interface UserSettings {
   };
   appearance: {
     mode?: string;
+    theme?: string;
+    compactSessionList?: boolean;
+    transcriptWidth?: 'narrow' | 'standard' | 'wide';
     background?: string | null;
     fontFamily?: string | null;
     proseFontSize: number;
@@ -209,6 +256,13 @@ export interface UserSettings {
   compaction: {
     thresholdTokens: number;
   };
+  plugins?: {
+    flashcards?: boolean;
+    codingQuestions?: boolean;
+    drawingPad?: boolean;
+    richCodeBlocks?: boolean;
+  };
+  prompts?: Record<string, string | null>;
 }
 
 export interface AgyModel {
@@ -266,6 +320,9 @@ export interface BootstrapPayload {
   jobs: JobItem[];
   agyReady: boolean;
   runningChatIds: string[];
+  folders?: string[];
+  flashcards?: FlashcardItem[];
+  prompts?: PromptsPayload;
 }
 
 export interface CodeGraphStatusResponse {

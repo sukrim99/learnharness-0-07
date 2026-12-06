@@ -21,6 +21,8 @@ from core.graph import (
 from core.layout import settle_layout
 from core.phases import phase_at3
 from core.plan_tree import PlanTreeError, create_tree
+from core.flashcards import build_cards_from_nodes
+from core.prompts import resolve_prompts
 from core.question_core import quiz_input_problems
 from engine import agy_client, codegraph_bridge
 from store.fs_store import AppStorage
@@ -382,7 +384,8 @@ class LearningOrchestrator:
                     if cancel_ev.is_set():
                         break
                     phase = phase_at3(chat.get("messages", []))
-                    sys_prompt = PROBER_INSTRUCTIONS if phase == "probe" else TEACHER_INSTRUCTIONS
+                    eff_prompts = resolve_prompts(cfg.get("prompts"))
+                    sys_prompt = eff_prompts["prober"] if phase == "probe" else eff_prompts["teacher"]
                     plan_tree = chat.get("planTree") or {"nodes": [], "edges": [], "version": 0}
                     plan_ver = int(plan_tree.get("version", 0))
                     plan_json = json.dumps(plan_tree, ensure_ascii=False)
@@ -911,6 +914,70 @@ class LearningOrchestrator:
                 self._emit("jobs_changed", None)
 
         threading.Thread(target=_run, daemon=True).start()
+
+
+
+    def run_side_turn(
+        self,
+        chat_id: str,
+        question: str,
+        cited_text: str = "",
+    ) -> dict[str, Any]:
+        """Run a focused Side Conversation exchange via local agy without advancing main phase/plan."""
+        chat = self.storage.get_chat(chat_id)
+        if not chat:
+            raise ValueError("Session not found.")
+        clean_q = question.strip()
+        if not clean_q:
+            raise ValueError("Question is required.")
+
+        cfg = self.storage.get_resolved_settings()
+        eff_prompts = resolve_prompts(cfg.get("prompts"))
+        model_id, effort = self._resolve_slot("cheap")
+
+        transcript_tail = self._render_transcript_for_prompt(chat, max_chars=3000)
+        parts = [
+            eff_prompts["side"],
+            f"MAIN SESSION TITLE: {chat.get('title', '')}",
+        ]
+        if cited_text.strip():
+            parts.append("CITED EXCERPT:\n> " + cited_text.strip()[:1800])
+        if transcript_tail:
+            parts.append("RECENT MAIN CONTEXT:\n" + transcript_tail)
+        parts.append("SIDE QUESTION:\n" + clean_q)
+        prompt = "\n\n".join(parts)
+
+        res = agy_client.run_prompt_stream(
+            prompt=prompt,
+            model=model_id,
+            effort=effort,
+            timeout_seconds=90,
+        )
+        answer = res.response.strip() if res.ok and res.response.strip() else (res.error or "No response from local agy.")
+        entry = {
+            "id": _new_id("side"),
+            "createdAt": _now_iso(),
+            "citedText": cited_text.strip()[:1800],
+            "question": clean_q,
+            "answer": answer,
+            "ok": bool(res.ok),
+        }
+        chat.setdefault("sideThreads", []).append(entry)
+        chat["updatedAt"] = _now_iso()
+        self.storage.save_chat(chat)
+        self._emit("chat_updated", chat_id)
+        return entry
+
+    def generate_flashcards_from_graph(self, limit: int = 12) -> list[dict[str, Any]]:
+        """Generate starter FSRS-6 flashcards for uncovered Knowledge Graph propositions."""
+        nodes = self.storage.get_nodes()
+        existing = self.storage.list_flashcards()
+        titles = self.storage.source_titles_map()
+        new_cards = build_cards_from_nodes(nodes, existing, source_titles=titles, limit=limit)
+        if new_cards:
+            self.storage.save_flashcards(existing + new_cards)
+            self._emit("flashcards_updated", {"added": len(new_cards)})
+        return new_cards
 
 
 def make_source_id_for_path(path_str: str) -> str:

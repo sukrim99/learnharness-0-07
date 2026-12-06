@@ -2,6 +2,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AlertCircle, RotateCcw } from "lucide-react";
 import { CodeGraphModal } from "./components/CodeGraphModal";
 import { CommandPalette } from "./components/CommandPalette";
+import { DrawingPadModal } from "./components/DrawingPadModal";
+import { FlashcardsWorkspace } from "./components/FlashcardsWorkspace";
 import { GraphWorkspace } from "./components/GraphWorkspace";
 import { PracticeWorkspace } from "./components/PracticeWorkspace";
 import { SessionWorkspace } from "./components/SessionWorkspace";
@@ -13,6 +15,8 @@ import type {
   AgyUsageRow,
   AskQuestionVerdict,
   ChatSession,
+  FlashcardItem,
+  PromptsPayload,
   GraphPayload,
   GraphPositions,
   GraphProposition,
@@ -38,6 +42,9 @@ export function App() {
 
   const [chats, setChats] = useState<ChatSession[]>([]);
   const [practiceSets, setPracticeSets] = useState<PracticeSet[]>([]);
+  const [flashcards, setFlashcards] = useState<FlashcardItem[]>([]);
+  const [prompts, setPrompts] = useState<PromptsPayload | null>(null);
+  const [drawingPadOpen, setDrawingPadOpen] = useState(false);
   const [graph, setGraph] = useState<GraphPayload | null>(null);
   const [settings, setSettings] = useState<UserSettings | null>(null);
   const [renderSettings, setRenderSettings] = useState<RenderSettings | null>(null);
@@ -72,6 +79,8 @@ export function App() {
       const data = await api.bootstrap();
       setChats(data.chats);
       setPracticeSets(data.practiceSets);
+      setFlashcards(data.flashcards ?? []);
+      setPrompts(data.prompts ?? null);
       setGraph(data.graph);
       setSettings(data.settings);
       setRenderSettings(data.renderSettings);
@@ -102,6 +111,7 @@ export function App() {
   useEffect(() => {
     if (!settings) return;
     const root = document.documentElement;
+    root.dataset.theme = settings.appearance.theme ?? "dark-editorial";
     root.style.setProperty("--lh-prose-size", `${settings.appearance.proseFontSize}px`);
     root.style.setProperty(
       "--lh-heading-weight",
@@ -444,6 +454,9 @@ export function App() {
           if (setId) setActivePracticeId(setId);
           setWorkspace("practice");
         }}
+        dueFlashcardsCount={flashcards.filter((c) => c.isDue).length}
+        onSelectFlashcards={() => setWorkspace("flashcards")}
+        onOpenDrawingPad={() => setDrawingPadOpen(true)}
         onOpenCodeGraph={() => setCodegraphOpen(true)}
         onOpenSettings={() => setSettingsOpen(true)}
         onOpenPalette={() => setPaletteOpen(true)}
@@ -509,6 +522,31 @@ export function App() {
               await api.extractChat(activeChat.id);
             }}
             onOpenCodeGraph={() => setCodegraphOpen(true)}
+            onOpenDrawingPad={() => setDrawingPadOpen(true)}
+            onSendSideQuestion={async (question, citedText) => {
+              const { chat } = await api.sideChat(activeChat.id, { question, citedText });
+              setChats((prev) => prev.map((c) => (c.id === chat.id ? chat : c)));
+            }}
+          />
+        ) : workspace === "flashcards" ? (
+          <FlashcardsWorkspace
+            cards={flashcards}
+            onGenerateFromGraph={async () => {
+              const res = await api.generateFlashcards(12);
+              setFlashcards(res.cards);
+            }}
+            onCreateCard={async (payload) => {
+              const { card } = await api.createFlashcard(payload);
+              setFlashcards((prev) => [card, ...prev]);
+            }}
+            onReviewCard={async (cardId, rating) => {
+              const { card } = await api.reviewFlashcard(cardId, rating);
+              setFlashcards((prev) => prev.map((c) => (c.id === card.id ? card : c)));
+            }}
+            onDeleteCard={async (cardId) => {
+              await api.deleteFlashcard(cardId);
+              setFlashcards((prev) => prev.filter((c) => c.id !== cardId));
+            }}
           />
         ) : workspace === "practice" ? (
           <PracticeWorkspace
@@ -549,6 +587,17 @@ export function App() {
             }}
             onOpenCodeGraph={() => setCodegraphOpen(true)}
             onOpenSettings={() => setSettingsOpen(true)}
+            onExportObsidian={async () => {
+              const bundle = await api.exportGraphMarkdown();
+              const blob = new Blob([bundle.moc], { type: "text/markdown;charset=utf-8" });
+              const url = URL.createObjectURL(blob);
+              const a = document.createElement("a");
+              a.href = url;
+              a.download = "_MOC_LearnHarness.md";
+              a.click();
+              URL.revokeObjectURL(url);
+              setLiveAnnouncement(`Exported ${bundle.nodeCount} nodes to Obsidian Markdown.`);
+            }}
             onPickFileFallback={async () => {
               try {
                 const res = await api.pickFile();
@@ -593,6 +642,15 @@ export function App() {
         agyReady={agyReady}
         onClose={() => setSettingsOpen(false)}
         onSave={handleSaveSettings}
+        prompts={prompts}
+        onSavePrompts={async (overrides) => {
+          const next = await api.putPrompts(overrides);
+          setPrompts(next);
+        }}
+        onResetPrompts={async () => {
+          const next = await api.resetPrompts();
+          setPrompts(next);
+        }}
         onRefreshAgy={async () => {
           const res = await api.refreshAgy();
           setModels(res.models);
@@ -600,6 +658,8 @@ export function App() {
           setAgyReady(res.ok);
         }}
       />
+
+      <DrawingPadModal open={drawingPadOpen} onClose={() => setDrawingPadOpen(false)} />
 
       <CommandPalette
         open={paletteOpen}

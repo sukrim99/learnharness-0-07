@@ -3,8 +3,12 @@
 from __future__ import annotations
 
 import re
-import tkinter as tk
-from tkinter import font as tkfont
+try:
+    import tkinter as tk
+    from tkinter import font as tkfont
+except ImportError:
+    tk = None  # type: ignore[assignment]
+    tkfont = None  # type: ignore[assignment]
 from typing import Any, Callable
 
 # Exact palette from app/globals.css

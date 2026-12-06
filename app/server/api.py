@@ -13,9 +13,12 @@ import queue
 import re
 import threading
 from typing import Any
-from urllib.parse import unquote, urlparse
+from urllib.parse import parse_qs, unquote, urlparse
 
 from core.graph import derive_view
+from core.flashcards import create_flashcard, is_card_due, preview_intervals, schedule_fsrs6
+from core.pdf_obsidian import collect_extractable_files, export_graph_to_markdown, extract_text_from_file
+from core.prompts import DEFAULT_PROMPTS, resolve_prompts, sanitize_prompt_overrides
 from core.settings import THINKING_LEVELS
 from engine import agy_client, codegraph_bridge
 from engine.orchestrator import LearningOrchestrator, make_source_id_for_path
@@ -218,11 +221,18 @@ class _RequestHandler(BaseHTTPRequestHandler):
 
         if path == "/api" or path.startswith("/api/"):
             try:
-                self._handle_api(method, path)
+                if method in ("POST", "PUT", "PATCH", "DELETE"):
+                    origin = (self.headers.get("Origin") or "").strip()
+                    if origin:
+                        parsed_origin = urlparse(origin)
+                        if parsed_origin.hostname not in ("127.0.0.1", "localhost"):
+                            raise _ApiError(HTTPStatus.FORBIDDEN, "Cross-origin mutation rejected")
+                query_params = parse_qs(parsed.query)
+                self._handle_api(method, path, query_params)
             except _ApiError as exc:
                 self._send_json(int(exc.status), {"error": exc.message})
-            except Exception as exc:
-                self._send_json(HTTPStatus.INTERNAL_SERVER_ERROR, {"error": str(exc)})
+            except Exception:
+                self._send_json(HTTPStatus.INTERNAL_SERVER_ERROR, {"error": "Internal server error"})
             return
 
         if method in ("GET", "HEAD"):
@@ -299,7 +309,8 @@ class _RequestHandler(BaseHTTPRequestHandler):
             return
         self._send_bytes(HTTPStatus.OK, ctype, data, cache_control=cache)
 
-    def _handle_api(self, method: str, path: str) -> None:
+    def _handle_api(self, method: str, path: str, query_params: dict[str, list[str]] | None = None) -> None:
+        qparams = query_params or {}
         srv = self.srv
         storage = srv.storage
         orch = srv.orchestrator
@@ -348,6 +359,7 @@ class _RequestHandler(BaseHTTPRequestHandler):
                 chat: dict[str, Any] = {
                     "id": cid,
                     "title": clean_topic[:54],
+                    "folder": str(body.get("folder") or "").strip()[:64],
                     "kind": "teach",
                     "createdAt": now,
                     "updatedAt": now,
@@ -387,6 +399,15 @@ class _RequestHandler(BaseHTTPRequestHandler):
                     if not isinstance(t, str) or not t.strip():
                         raise _ApiError(HTTPStatus.BAD_REQUEST, "title must be a non-empty string")
                     chat["title"] = t.strip()[:80]
+
+                if "folder" in body:
+                    fld = body["folder"]
+                    if fld is None:
+                        chat["folder"] = ""
+                    elif isinstance(fld, str):
+                        chat["folder"] = fld.strip()[:64]
+                    else:
+                        raise _ApiError(HTTPStatus.BAD_REQUEST, "folder must be a string or null")
 
                 if "modelId" in body or "effort" in body:
                     cur_settings = chat.get("settings") if isinstance(chat.get("settings"), dict) else {}
@@ -514,7 +535,8 @@ class _RequestHandler(BaseHTTPRequestHandler):
 
         # ── Graph ─────────────────────────────────────────────────────────────
         if segs == ["api", "graph"] and method == "GET":
-            self._send_json(HTTPStatus.OK, srv.graph_payload())
+            folder_q = (qparams.get("folder") or [""])[0].strip()
+            self._send_json(HTTPStatus.OK, srv.graph_payload(folder_filter=folder_q))
             return
 
         if segs == ["api", "graph", "positions"] and method == "PUT":
@@ -707,6 +729,180 @@ class _RequestHandler(BaseHTTPRequestHandler):
             self._send_json(HTTPStatus.OK, srv.pick_file())
             return
 
+
+        # ── Side Conversations + Cite (v0.6.0 / v0.7.0) ───────────────────────
+        if len(segs) == 4 and segs[:2] == ["api", "chats"] and segs[3] == "side" and method == "POST":
+            chat_id = self._validate_id(segs[2], "chat_id")
+            body = self._read_json_body()
+            question = body.get("question")
+            cited = str(body.get("citedText") or "")
+            if not isinstance(question, str) or not question.strip():
+                raise _ApiError(HTTPStatus.BAD_REQUEST, "question is required")
+            try:
+                entry = orch.run_side_turn(chat_id, question=question, cited_text=cited)
+            except ValueError as exc:
+                raise _ApiError(HTTPStatus.NOT_FOUND, str(exc)) from exc
+            self._send_json(HTTPStatus.OK, {"entry": entry, "chat": storage.get_chat(chat_id)})
+            return
+
+        # ── Flashcards Core Plugin (FSRS-6, zero LLM calls on review) ─────────
+        if segs == ["api", "flashcards"]:
+            if method == "GET":
+                cards = storage.list_flashcards()
+                enriched = [
+                    {**c, "isDue": is_card_due(c), "intervalPreviews": preview_intervals(c)}
+                    for c in cards
+                ]
+                self._send_json(HTTPStatus.OK, {"cards": enriched})
+                return
+            if method == "POST":
+                body = self._read_json_body()
+                front = body.get("front")
+                back = body.get("back")
+                if not isinstance(front, str) or not front.strip() or not isinstance(back, str) or not back.strip():
+                    raise _ApiError(HTTPStatus.BAD_REQUEST, "front and back are required")
+                card = create_flashcard(
+                    front=front,
+                    back=back,
+                    source_node_id=str(body.get("sourceNodeId") or "").strip() or None,
+                    deck=str(body.get("deck") or "General"),
+                    tags=body.get("tags") if isinstance(body.get("tags"), list) else None,
+                )
+                storage.upsert_flashcard(card)
+                srv.broker.publish("flashcards_updated", {"added": 1})
+                self._send_json(
+                    HTTPStatus.CREATED,
+                    {"card": {**card, "isDue": True, "intervalPreviews": preview_intervals(card)}},
+                )
+                return
+
+        if segs == ["api", "flashcards", "generate"] and method == "POST":
+            body = self._read_json_body()
+            limit = int(body.get("limit") or 12)
+            added = orch.generate_flashcards_from_graph(limit=max(1, min(50, limit)))
+            cards = storage.list_flashcards()
+            enriched = [
+                {**c, "isDue": is_card_due(c), "intervalPreviews": preview_intervals(c)}
+                for c in cards
+            ]
+            self._send_json(HTTPStatus.OK, {"added": len(added), "cards": enriched})
+            return
+
+        if len(segs) == 4 and segs[:2] == ["api", "flashcards"] and segs[3] == "review" and method == "POST":
+            card_id = self._validate_id(segs[2], "card_id")
+            card = storage.get_flashcard(card_id)
+            if not card:
+                raise _ApiError(HTTPStatus.NOT_FOUND, "Flashcard not found")
+            body = self._read_json_body()
+            rating = body.get("rating")
+            if not isinstance(rating, int) or rating not in (1, 2, 3, 4):
+                raise _ApiError(HTTPStatus.BAD_REQUEST, "rating must be 1, 2, 3, or 4")
+            updated = schedule_fsrs6(card, rating)
+            storage.upsert_flashcard(updated)
+            srv.broker.publish("flashcards_updated", {"reviewed": card_id})
+            self._send_json(
+                HTTPStatus.OK,
+                {"card": {**updated, "isDue": is_card_due(updated), "intervalPreviews": preview_intervals(updated)}},
+            )
+            return
+
+        if len(segs) == 3 and segs[:2] == ["api", "flashcards"] and method == "DELETE":
+            card_id = self._validate_id(segs[2], "card_id")
+            if not storage.delete_flashcard(card_id):
+                raise _ApiError(HTTPStatus.NOT_FOUND, "Flashcard not found")
+            srv.broker.publish("flashcards_updated", {"deleted": card_id})
+            self._send_json(HTTPStatus.OK, {"ok": True})
+            return
+
+        # ── Editable Per-Agent System Prompts (v0.7.0) ────────────────────────
+        if segs == ["api", "prompts"]:
+            if method == "GET":
+                resolved_cfg = storage.get_resolved_settings()
+                overrides = resolved_cfg.get("prompts") or {}
+                self._send_json(
+                    HTTPStatus.OK,
+                    {
+                        "defaults": DEFAULT_PROMPTS,
+                        "overrides": overrides,
+                        "resolved": resolve_prompts(overrides),
+                    },
+                )
+                return
+            if method == "PUT":
+                body = self._read_json_body()
+                raw_prompts = body.get("prompts")
+                if not isinstance(raw_prompts, dict):
+                    raise _ApiError(HTTPStatus.BAD_REQUEST, "prompts object is required")
+                clean_overrides = sanitize_prompt_overrides(raw_prompts)
+                cur = storage.read_raw_settings() or {"version": 1}
+                merged_overrides = dict(cur.get("prompts") or {})
+                for k, v in clean_overrides.items():
+                    if v is None:
+                        merged_overrides.pop(k, None)
+                    else:
+                        merged_overrides[k] = v
+                cur["prompts"] = merged_overrides
+                storage.save_settings(cur)
+                self._send_json(
+                    HTTPStatus.OK,
+                    {
+                        "defaults": DEFAULT_PROMPTS,
+                        "overrides": merged_overrides,
+                        "resolved": resolve_prompts(merged_overrides),
+                    },
+                )
+                return
+
+        if segs == ["api", "prompts", "reset"] and method == "POST":
+            cur = storage.read_raw_settings() or {"version": 1}
+            cur["prompts"] = {}
+            storage.save_settings(cur)
+            self._send_json(
+                HTTPStatus.OK,
+                {"defaults": DEFAULT_PROMPTS, "overrides": {}, "resolved": dict(DEFAULT_PROMPTS)},
+            )
+            return
+
+        # ── PDF / Batch File Extraction & Obsidian Markdown Export ────────────
+        if segs == ["api", "notes", "extract-file"] and method == "POST":
+            body = self._read_json_body()
+            raw_path = body.get("path")
+            if not isinstance(raw_path, str) or not raw_path.strip():
+                raise _ApiError(HTTPStatus.BAD_REQUEST, "path is required")
+            target_path = Path(raw_path.strip())
+            files = collect_extractable_files(target_path)
+            if not files:
+                raise _ApiError(HTTPStatus.BAD_REQUEST, "No supported .pdf/.md/.txt files found")
+            extracted: list[dict[str, Any]] = []
+            for fp in files:
+                try:
+                    info = extract_text_from_file(fp)
+                    extracted.append({
+                        "name": info["name"],
+                        "path": info["path"],
+                        "kind": info["kind"],
+                        "pages": info["pages"],
+                        "chars": len(info["text"]),
+                    })
+                    if body.get("importToGraph", True) and info["text"]:
+                        orch.start_notes_import(info["name"], info["text"], source_id=make_source_id_for_path(info["path"]))
+                except Exception as exc:
+                    extracted.append({"name": fp.name, "path": str(fp), "error": str(exc)})
+            self._send_json(HTTPStatus.OK, {"files": extracted, "count": len(extracted)})
+            return
+
+        if segs == ["api", "graph", "export-markdown"] and method == "GET":
+            nodes = storage.get_nodes()
+            chains = storage.get_chains()
+            titles = storage.source_titles_map()
+            bundle = export_graph_to_markdown(nodes, chains, titles)
+            self._send_json(HTTPStatus.OK, bundle)
+            return
+
+        if segs == ["api", "folders"] and method == "GET":
+            self._send_json(HTTPStatus.OK, {"folders": storage.list_folders()})
+            return
+
         raise _ApiError(HTTPStatus.NOT_FOUND, "Endpoint not found")
 
 
@@ -836,10 +1032,29 @@ class LearnHarnessServer:
             "webDistReady": bool(self.static_dir and (self.static_dir / "index.html").is_file()),
         }
 
-    def graph_payload(self) -> dict[str, Any]:
+    def graph_payload(self, folder_filter: str = "") -> dict[str, Any]:
         nodes = self.storage.get_nodes()
         chains = self.storage.get_chains()
         titles = self.storage.source_titles_map()
+        if folder_filter:
+            matching_chat_ids = {
+                str(c.get("id"))
+                for c in self.storage.list_chats()
+                if str(c.get("folder") or "").strip().lower() == folder_filter.lower()
+            }
+            nodes = [
+                n for n in nodes
+                if any(
+                    isinstance(p, dict) and str(p.get("chatId") or "") in matching_chat_ids
+                    for p in (n.get("provenance") or [])
+                )
+            ]
+            kept_ids = {str(n.get("id")) for n in nodes}
+            chains = [
+                ch for ch in chains
+                if str(ch.get("conclusion") or "") in kept_ids
+                and all(str(pr) in kept_ids for pr in (ch.get("premises") or []))
+            ]
         view = derive_view(nodes, chains, titles)
         return {
             "view": view,
@@ -867,6 +1082,16 @@ class LearnHarnessServer:
             "jobs": self.orchestrator.list_jobs(),
             "agyReady": agy_ready,
             "runningChatIds": running_ids,
+            "folders": self.storage.list_folders(),
+            "flashcards": [
+                {**c, "isDue": is_card_due(c), "intervalPreviews": preview_intervals(c)}
+                for c in self.storage.list_flashcards()
+            ],
+            "prompts": {
+                "defaults": DEFAULT_PROMPTS,
+                "overrides": self.storage.get_resolved_settings().get("prompts") or {},
+                "resolved": resolve_prompts(self.storage.get_resolved_settings().get("prompts")),
+            },
         }
 
     def clear_turn_history(self, chat_id: str) -> None:

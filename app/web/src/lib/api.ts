@@ -6,6 +6,10 @@ import type {
   ChatSession,
   CodeGraphExploreResponse,
   CodeGraphStatusResponse,
+  FlashcardItem,
+  ObsidianExportBundle,
+  PromptsPayload,
+  SideThreadEntry,
   GraphPayload,
   GraphPositions,
   JobItem,
@@ -68,7 +72,7 @@ export const api = {
 
   patchChat: (
     chatId: string,
-    payload: { title?: string; modelId?: string; effort?: string; repoPath?: string }
+    payload: { title?: string; folder?: string | null; modelId?: string; effort?: string; repoPath?: string }
   ) =>
     requestJson<{ chat: ChatSession }>(`/api/chats/${encodeURIComponent(chatId)}`, {
       method: "PATCH",
@@ -111,7 +115,8 @@ export const api = {
     }),
 
   // Graph
-  getGraph: () => requestJson<GraphPayload>("/api/graph"),
+  getGraph: (folder?: string) =>
+    requestJson<GraphPayload>(folder ? `/api/graph?folder=${encodeURIComponent(folder)}` : "/api/graph"),
 
   saveGraphPositions: (positions: GraphPositions) =>
     requestJson<{ ok: boolean }>("/api/graph/positions", {
@@ -198,6 +203,59 @@ export const api = {
     requestJson<{ ok: boolean }>(`/api/jobs/${encodeURIComponent(jobId)}/abort`, {
       method: "POST",
     }),
+
+
+  // Side Conversations + Cite (v0.7.0)
+  sideChat: (chatId: string, payload: { question: string; citedText?: string }) =>
+    requestJson<{ entry: SideThreadEntry; chat: ChatSession }>(
+      `/api/chats/${encodeURIComponent(chatId)}/side`,
+      { method: "POST", body: JSON.stringify(payload) }
+    ),
+
+  // Flashcards FSRS-6 (v0.7.0)
+  getFlashcards: () => requestJson<{ cards: FlashcardItem[] }>("/api/flashcards"),
+
+  createFlashcard: (payload: { front: string; back: string; deck?: string; sourceNodeId?: string }) =>
+    requestJson<{ card: FlashcardItem }>("/api/flashcards", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
+  generateFlashcards: (limit = 12) =>
+    requestJson<{ added: number; cards: FlashcardItem[] }>("/api/flashcards/generate", {
+      method: "POST",
+      body: JSON.stringify({ limit }),
+    }),
+
+  reviewFlashcard: (cardId: string, rating: 1 | 2 | 3 | 4) =>
+    requestJson<{ card: FlashcardItem }>(`/api/flashcards/${encodeURIComponent(cardId)}/review`, {
+      method: "POST",
+      body: JSON.stringify({ rating }),
+    }),
+
+  deleteFlashcard: (cardId: string) =>
+    requestJson<{ ok: boolean }>(`/api/flashcards/${encodeURIComponent(cardId)}`, {
+      method: "DELETE",
+    }),
+
+  // Editable Prompts (v0.7.0)
+  getPrompts: () => requestJson<PromptsPayload>("/api/prompts"),
+
+  putPrompts: (prompts: Record<string, string | null>) =>
+    requestJson<PromptsPayload>("/api/prompts", {
+      method: "PUT",
+      body: JSON.stringify({ prompts }),
+    }),
+
+  resetPrompts: () =>
+    requestJson<PromptsPayload>("/api/prompts/reset", {
+      method: "POST",
+      body: JSON.stringify({}),
+    }),
+
+  // Obsidian Export & Folders (v0.7.0)
+  exportGraphMarkdown: () => requestJson<ObsidianExportBundle>("/api/graph/export-markdown"),
+  getFolders: () => requestJson<{ folders: string[] }>("/api/folders"),
 
   // Native pickers (with browser fallback handling in UI)
   pickFolder: () =>

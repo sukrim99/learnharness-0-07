@@ -10,6 +10,7 @@ import tkinter as tk
 from tkinter import filedialog, messagebox, simpledialog, ttk
 from typing import Any
 
+from core.session_filters import matches_session_filter  # noqa: F401
 from core.graph import derive_view
 from engine import agy_client, codegraph_bridge
 from engine.orchestrator import LearningOrchestrator, make_source_id_for_path

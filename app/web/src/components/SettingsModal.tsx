@@ -46,9 +46,12 @@ interface SettingsModalProps {
   onClose: () => void;
   onSave: (nextSettings: UserSettings, nextRender: RenderSettings) => Promise<void>;
   onRefreshAgy: () => Promise<void>;
+  prompts?: { defaults: Record<string, string>; overrides: Record<string, string>; resolved: Record<string, string> } | null;
+  onSavePrompts?: (overrides: Record<string, string | null>) => Promise<void>;
+  onResetPrompts?: () => Promise<void>;
 }
 
-type TabId = "engine" | "models" | "codegraph" | "graph" | "appearance";
+type TabId = "engine" | "models" | "codegraph" | "graph" | "appearance" | "prompts";
 
 const TABS: Array<{ id: TabId; label: string }> = [
   { id: "engine", label: "Engine & Quota" },
@@ -56,6 +59,7 @@ const TABS: Array<{ id: TabId; label: string }> = [
   { id: "codegraph", label: "CodeGraph" },
   { id: "graph", label: "Knowledge Graph" },
   { id: "appearance", label: "Appearance" },
+  { id: "prompts", label: "Prompts" },
 ];
 
 export function SettingsModal({
@@ -68,8 +72,14 @@ export function SettingsModal({
   onClose,
   onSave,
   onRefreshAgy,
+  prompts,
+  onSavePrompts,
+  onResetPrompts,
 }: SettingsModalProps) {
   const [tab, setTab] = useState<TabId>("engine");
+  const [promptRole, setPromptRole] = useState<string>("teacher");
+  const [promptDraft, setPromptDraft] = useState<Record<string, string>>({});
+  const [promptSavedMsg, setPromptSavedMsg] = useState<string>("");
   const [draftSettings, setDraftSettings] = useState<UserSettings>(settings);
   const [draftRender, setDraftRender] = useState<RenderSettings>(renderSettings);
   const [refreshing, setRefreshing] = useState(false);
@@ -778,6 +788,102 @@ export function SettingsModal({
                   </label>
                 </div>
               </div>
+            </div>
+          ) : null}
+
+          
+          {tab === "appearance" ? (
+            <div className="mb-4 rounded-lg border border-border-hairline bg-surface-1 p-3.5">
+              <label className="mb-1.5 block text-[12px] font-medium text-fg">
+                Theme (11 Built-in Dark & Light Presets)
+              </label>
+              <select
+                value={draftSettings.appearance.theme ?? "dark-editorial"}
+                onChange={(e) =>
+                  setDraftSettings((prev) => ({
+                    ...prev,
+                    appearance: { ...prev.appearance, theme: e.target.value },
+                  }))
+                }
+                className="h-8 w-full rounded-md border border-border-strong bg-surface-2 px-2.5 text-[12.5px] text-fg"
+              >
+                <option value="dark-editorial">Dark Editorial (Default)</option>
+                <option value="light-ivory">Light Ivory</option>
+                <option value="catppuccin-mocha">Catppuccin Mocha</option>
+                <option value="catppuccin-latte">Catppuccin Latte (Light)</option>
+                <option value="rose-pine">Rosé Pine</option>
+                <option value="rose-pine-dawn">Rosé Pine Dawn (Light)</option>
+                <option value="gruvbox-dark">Gruvbox Dark</option>
+                <option value="gruvbox-light">Gruvbox Light</option>
+                <option value="nord-night">Nord Night</option>
+                <option value="pastel-paper">Pastel Paper (Light)</option>
+                <option value="tokyo-night">Tokyo Night</option>
+              </select>
+            </div>
+          ) : null}
+
+          {tab === "prompts" && prompts ? (
+            <div className="space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex gap-1.5">
+                  {["prober", "teacher", "extractor", "auditor", "side"].map((r) => (
+                    <button
+                      key={r}
+                      type="button"
+                      onClick={() => setPromptRole(r)}
+                      className={`h-7 rounded-md px-2.5 text-[12px] font-medium capitalize ${
+                        promptRole === r
+                          ? "bg-amber text-surface-1"
+                          : "border border-border-hairline bg-surface-1 text-fg-muted hover:text-fg"
+                      }`}
+                    >
+                      {r}
+                    </button>
+                  ))}
+                </div>
+                <div className="flex items-center gap-2">
+                  {promptSavedMsg && <span className="text-[11.5px] text-success">{promptSavedMsg}</span>}
+                  {onResetPrompts && (
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        await onResetPrompts();
+                        setPromptDraft({});
+                        setPromptSavedMsg("Reset to defaults");
+                      }}
+                      className="h-7 rounded-md border border-border-hairline px-2.5 text-[11.5px] text-fg-muted hover:text-fg"
+                    >
+                      Reset All
+                    </button>
+                  )}
+                  {onSavePrompts && (
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        await onSavePrompts({
+                          [promptRole]: promptDraft[promptRole] ?? prompts.resolved[promptRole] ?? "",
+                        });
+                        setPromptSavedMsg("Saved!");
+                      }}
+                      className="h-7 rounded-md bg-fg px-3 text-[11.5px] font-medium text-surface-1"
+                    >
+                      Save Prompt
+                    </button>
+                  )}
+                </div>
+              </div>
+              <textarea
+                rows={14}
+                value={promptDraft[promptRole] ?? prompts.resolved[promptRole] ?? ""}
+                onChange={(e) => {
+                  setPromptSavedMsg("");
+                  setPromptDraft((prev) => ({ ...prev, [promptRole]: e.target.value }));
+                }}
+                className="w-full rounded-md border border-border-strong bg-surface-0 p-3 font-mono text-[12px] leading-relaxed text-fg"
+              />
+              <p className="text-[11.5px] text-fg-muted">
+                Edits apply on the next turn via your local <code>agy</code> CLI engine without restarting.
+              </p>
             </div>
           ) : null}
 

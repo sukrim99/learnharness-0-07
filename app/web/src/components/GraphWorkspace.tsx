@@ -63,6 +63,7 @@ interface GraphWorkspaceProps {
   onOpenChat: (chatId: string) => void;
   onOpenCodeGraph: () => void;
   onOpenSettings: () => void;
+  onExportObsidian?: () => Promise<void>;
   onPickFileFallback: () => Promise<{ name: string; text: string } | null>;
 }
 
@@ -105,6 +106,7 @@ export function GraphWorkspace({
   onOpenChat,
   onOpenCodeGraph,
   onOpenSettings,
+  onExportObsidian,
   onPickFileFallback,
 }: GraphWorkspaceProps) {
   const [mode, setMode] = useState<"graph" | "chains">("graph");
@@ -856,6 +858,16 @@ export function GraphWorkspace({
             <span className="hidden sm:inline">Import Notes</span>
           </button>
 
+          {onExportObsidian && (
+            <button
+              type="button"
+              onClick={() => void onExportObsidian()}
+              className="inline-flex h-7 items-center gap-1 rounded-md border border-border-hairline bg-surface-2 px-2.5 text-[11.5px] font-medium text-fg-muted hover:bg-surface-3 hover:text-fg"
+              title="Export Knowledge Graph to Obsidian Markdown (.md)"
+            >
+              Export .md
+            </button>
+          )}
           <button
             type="button"
             onClick={onOpenSettings}

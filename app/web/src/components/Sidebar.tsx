@@ -6,6 +6,8 @@ import {
   Code2,
   Compass,
   FlaskConical,
+  Layers,
+  PenTool,
   Loader2,
   Network,
   PanelLeftClose,
@@ -21,7 +23,7 @@ import { cn } from "../lib/utils";
 import type { AgyUsageRow, ChatSession, JobItem, PracticeSet } from "../types/api";
 import { InlineConfirmDelete } from "./InlineConfirmDelete";
 
-export type WorkspaceView = "graph" | "session" | "practice";
+export type WorkspaceView = "graph" | "session" | "practice" | "flashcards";
 type FilterMode = "all" | "teach" | "practice";
 
 interface SidebarProps {
@@ -41,7 +43,10 @@ interface SidebarProps {
   onSelectChat: (chatId: string) => void;
   onRenameChat: (chatId: string, title: string) => void;
   onDeleteChat: (chatId: string) => void;
+  dueFlashcardsCount?: number;
   onSelectPractice: (setId?: string) => void;
+  onSelectFlashcards?: () => void;
+  onOpenDrawingPad?: () => void;
   onOpenCodeGraph: () => void;
   onOpenSettings: () => void;
   onOpenPalette: () => void;
@@ -65,7 +70,10 @@ export function Sidebar({
   onSelectChat,
   onRenameChat,
   onDeleteChat,
+  dueFlashcardsCount = 0,
   onSelectPractice,
+  onSelectFlashcards,
+  onOpenDrawingPad,
   onOpenCodeGraph,
   onOpenSettings,
   onOpenPalette,
@@ -166,6 +174,38 @@ export function Sidebar({
           >
             <FlaskConical className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
           </button>
+          {onSelectFlashcards && (
+            <button
+              type="button"
+              onClick={onSelectFlashcards}
+              className={cn(
+                "flex h-8 w-full items-center justify-between rounded-md px-2.5 text-[12.5px] font-medium transition-colors",
+                workspace === "flashcards"
+                  ? "border border-border-hairline bg-surface-3 text-fg"
+                  : "text-fg-muted hover:bg-surface-2 hover:text-fg"
+              )}
+            >
+              <span className="flex items-center gap-2">
+                <Layers className="h-3.5 w-3.5" strokeWidth={1.75} />
+                Flashcards
+              </span>
+              {dueFlashcardsCount > 0 && (
+                <span className="rounded-sm bg-amber/20 px-1.5 py-0.5 font-mono text-[10px] tabular-nums text-amber">
+                  {dueFlashcardsCount}
+                </span>
+              )}
+            </button>
+          )}
+          {onOpenDrawingPad && (
+            <button
+              type="button"
+              onClick={onOpenDrawingPad}
+              className="flex h-8 w-full items-center gap-2 rounded-md px-2.5 text-[12.5px] font-medium text-fg-muted transition-colors hover:bg-surface-2 hover:text-fg"
+            >
+              <PenTool className="h-3.5 w-3.5" strokeWidth={1.75} />
+              Drawing Pad
+            </button>
+          )}
           <button
             type="button"
             onClick={onOpenCodeGraph}

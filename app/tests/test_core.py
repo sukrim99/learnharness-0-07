@@ -40,8 +40,8 @@ from engine.agy_client import parse_models_output, parse_stream_json_line, parse
 from engine.codegraph_bridge import explore, find_codegraph_binary, query_symbols
 from engine.orchestrator import LearningOrchestrator
 from store.fs_store import AppStorage
-from ui.app_window import matches_session_filter
-from ui.graph_canvas import compute_label_placements
+from core.session_filters import matches_session_filter
+from core.layout import compute_label_placements
 from ui.theme import latex_to_unicode, truncate_text
 
 

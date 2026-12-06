@@ -12,6 +12,8 @@ import {
   ChevronRight,
   Code2,
   GitBranch,
+  MessageSquarePlus,
+  PenTool,
   Loader2,
   Pencil,
   RotateCcw,
@@ -59,6 +61,8 @@ interface SessionWorkspaceProps {
   onAbortTurn: () => Promise<void>;
   onExtractChat: () => Promise<void>;
   onOpenCodeGraph: () => void;
+  onOpenDrawingPad?: () => void;
+  onSendSideQuestion?: (question: string, citedText?: string) => Promise<void>;
 }
 
 const PHASES: Array<{ id: Phase; label: string }> = [
@@ -144,8 +148,14 @@ export function SessionWorkspace({
   onAbortTurn,
   onExtractChat,
   onOpenCodeGraph,
+  onOpenDrawingPad,
+  onSendSideQuestion,
 }: SessionWorkspaceProps) {
   const [planOpen, setPlanOpen] = useState(true);
+  const [sideOpen, setSideOpen] = useState(false);
+  const [sideInput, setSideInput] = useState("");
+  const [sideCite, setSideCite] = useState("");
+  const [sideBusy, setSideBusy] = useState(false);
   const [editingTitle, setEditingTitle] = useState(false);
   const [titleDraft, setTitleDraft] = useState(chat.title);
   const [composerText, setComposerText] = useState("");
@@ -348,6 +358,33 @@ export function SessionWorkspace({
               <Code2 className="h-3.5 w-3.5 text-amber" strokeWidth={1.75} aria-hidden="true" />
               <span className="hidden sm:inline">CodeGraph</span>
             </button>
+          {onSendSideQuestion && (
+            <button
+              type="button"
+              onClick={() => setSideOpen((v) => !v)}
+              className={cn(
+                "inline-flex h-7 items-center gap-1.5 rounded-md border px-2 text-[11.5px] font-medium transition-colors",
+                sideOpen
+                  ? "border-amber/60 bg-amber/15 text-amber"
+                  : "border-border-hairline bg-surface-2 text-fg-muted hover:bg-surface-3 hover:text-fg"
+              )}
+              title="Open Side Conversation (doesn't advance main lesson)"
+            >
+              <MessageSquarePlus className="h-3.5 w-3.5" strokeWidth={1.75} />
+              Side{(chat.sideThreads?.length ?? 0) > 0 ? ` (${chat.sideThreads?.length})` : ""}
+            </button>
+          )}
+          {onOpenDrawingPad && (
+            <button
+              type="button"
+              onClick={onOpenDrawingPad}
+              className="inline-flex h-7 items-center gap-1 rounded-md border border-border-hairline bg-surface-2 px-2 text-[11.5px] font-medium text-fg-muted hover:bg-surface-3 hover:text-fg"
+              title="Open Drawing Pad"
+            >
+              <PenTool className="h-3.5 w-3.5" strokeWidth={1.75} />
+              Draw
+            </button>
+          )}
 
             <button
               type="button"
@@ -646,6 +683,81 @@ export function SessionWorkspace({
             composerRef.current?.focus();
           }}
         />
+      ) : null}
+
+      {sideOpen && onSendSideQuestion ? (
+        <aside className="flex w-[320px] shrink-0 flex-col border-l border-border-hairline bg-surface-0">
+          <div className="flex items-center justify-between border-b border-border-hairline px-3 py-2.5">
+            <span className="text-[12px] font-semibold text-fg">Side Conversation (Local AGY)</span>
+            <button
+              type="button"
+              onClick={() => setSideOpen(false)}
+              className="text-[11px] text-fg-muted hover:text-fg"
+            >
+              Close
+            </button>
+          </div>
+          <div className="flex-1 space-y-3 overflow-y-auto p-3 text-[12.5px]">
+            {(chat.sideThreads ?? []).length === 0 ? (
+              <p className="text-fg-muted">
+                Ask a quick tangent or paste an excerpt to cite without advancing your main lesson plan.
+              </p>
+            ) : (
+              (chat.sideThreads ?? []).map((st) => (
+                <div key={st.id} className="space-y-1.5 rounded-lg border border-border-hairline bg-surface-2 p-2.5">
+                  {st.citedText ? (
+                    <div className="border-l-2 border-amber/60 pl-2 text-[11px] italic text-fg-muted">
+                      {st.citedText.slice(0, 180)}
+                    </div>
+                  ) : null}
+                  <div className="font-medium text-fg">{st.question}</div>
+                  <div className="text-fg/90">
+                    <ProseMarkdown content={st.answer} />
+                  </div>
+                </div>
+              ))
+            )}
+          </div>
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              if (!sideInput.trim() || sideBusy) return;
+              setSideBusy(true);
+              try {
+                await onSendSideQuestion(sideInput.trim(), sideCite.trim());
+                setSideInput("");
+                setSideCite("");
+              } finally {
+                setSideBusy(false);
+              }
+            }}
+            className="space-y-2 border-t border-border-hairline p-3"
+          >
+            <input
+              type="text"
+              value={sideCite}
+              onChange={(e) => setSideCite(e.target.value)}
+              placeholder="Optional cited excerpt..."
+              className="h-7 w-full rounded-md border border-border-hairline bg-surface-1 px-2 text-[11.5px] text-fg"
+            />
+            <div className="flex gap-1.5">
+              <input
+                type="text"
+                value={sideInput}
+                onChange={(e) => setSideInput(e.target.value)}
+                placeholder="Ask a side question..."
+                className="h-8 flex-1 rounded-md border border-border-hairline bg-surface-1 px-2.5 text-[12px] text-fg"
+              />
+              <button
+                type="submit"
+                disabled={sideBusy || !sideInput.trim()}
+                className="h-8 rounded-md bg-amber px-3 text-[12px] font-medium text-surface-1 disabled:opacity-45"
+              >
+                {sideBusy ? "..." : "Ask"}
+              </button>
+            </div>
+          </form>
+        </aside>
       ) : null}
     </div>
   );
