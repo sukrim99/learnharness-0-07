@@ -115,6 +115,8 @@ export interface ChatSession {
   usage?: {
     inputTokens?: number;
     outputTokens?: number;
+    contextTokens?: number;
+    backgroundTokens?: number;
   };
   planTree?: PlanTree;
   messages: ChatMessage[];

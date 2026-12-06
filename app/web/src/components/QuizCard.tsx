@@ -40,7 +40,7 @@ export function QuizCard({
   const [expanded, setExpanded] = useState(!startCollapsed || isAnswered);
   const [selected, setSelected] = useState<string[]>([]);
   const [dontKnow, setDontKnow] = useState(false);
-  const [confidence: dontKnow ? 0 : confidence, setConfidence] = useState(65);
+  const [confidence, setConfidence] = useState(65);
   const [thinking, setThinking] = useState("");
   const [submitting, setSubmitting] = useState(false);
 
@@ -121,7 +121,7 @@ export function QuizCard({
     setSubmitting(true);
     try {
       if (isQuiz) {
-        const verdict = gradeQuiz(input, selected, dontKnow, confidence, thinking);
+        const verdict = gradeQuiz(input, selected, dontKnow, dontKnow ? 0 : confidence, thinking);
         await onSubmit(toolCallId, verdict);
       } else {
         await onSubmit(toolCallId, {
