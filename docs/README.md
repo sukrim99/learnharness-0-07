@@ -35,4 +35,12 @@ Selamat datang di pusat dokumentasi **LearnHarness v0.7.0 (Local Antigravity CLI
 Selain dokumen di `docs/`, repositori ini memiliki dua dokumen spesifikasi teknis otoritatif di bawah `app/` yang wajib menjadi rujukan sebelum mengubah konstanta domain atau token desain UI:
 
 - [app/MECHANICS.md](../app/MECHANICS.md) & [app/mechanics.json](../app/mechanics.json) — Konstanta warna, ukuran tipografi, batas settings, skala render graph, parameter fisika force-directed layout, dan aturan phase/DAG/quiz/chain.
-- [app/web/DESIGN.md](../app/web/DESIGN.md) — Spesifikasi sistem desain UI modern React + Tailwind CSS v4.
+- [app/web/DESIGN.md](../app/web/DESIGN.md) — Sistem desain UI modern React + Tailwind CSS v4.
+
+---
+
+## Catatan Audit Teknis (`docs/audits/`)
+
+- [app-effectiveness-efficiency-audit.md](audits/app-effectiveness-efficiency-audit.md) — Audit efektivitas & efisiensi codebase serta roadmap optimasi.
+- [token-usage-audit.md](audits/token-usage-audit.md) — Audit pemakaian token dan pipeline AI.
+- [ux-and-adaptive-tone-audit.md](audits/ux-and-adaptive-tone-audit.md) — Audit pengalaman pengguna (UX) dan desain adaptasi nada.

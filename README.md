@@ -67,10 +67,10 @@ Untuk membangun ulang file `.exe` dari source:
 
 ```powershell
 # Via PowerShell (disarankan)
-.\build_exe.ps1
+.\scripts\build_exe.ps1
 
 # Atau via Python
-python build_exe.py
+python scripts/build_exe.py
 ```
 
 ### Opsi 2: Menjalankan dari Source
@@ -108,6 +108,7 @@ Mode peluncuran lain yang tersedia di `app/main.py`:
 | [04 — Referensi API & Data Model](docs/04-api-and-data-model.md) | Daftar lengkap endpoint HTTP + event SSE, protokol blok `lh-tool`, dan struktur file penyimpanan lokal. |
 | [05 — Pengembangan, Pengujian & Build](docs/05-development-and-build.md) | Setup dev (backend + Vite), test suite, build `LearnHarness.exe`, & sinkronisasi GitHub. |
 | [06 — Troubleshooting](docs/06-troubleshooting.md) | Solusi cepat kendala `agy.EXE`, `codegraph`, `pypdf`, `pywebview`, & lokasi data. |
+| [Catatan Audit Internal (`docs/audits/`)](docs/audits/app-effectiveness-efficiency-audit.md) | Catatan audit efisiensi token, UX, dan arsitektur adaptif. |
 
 Daftar lengkap seluruh dokumen di `docs/`:
 

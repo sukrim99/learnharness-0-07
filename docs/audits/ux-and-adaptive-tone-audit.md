@@ -2,7 +2,7 @@
 
 - **Tanggal:** 2026-12-06
 - **Status:** Living Audit / Pra-Implementasi (masih dalam tahap analisa mendalam)
-- **Relasi:** [token-usage-audit.md](file:///d:/CODE-REPO/learn-harnes-0-07/docs/Problem_note/token-usage-audit.md)
+- **Relasi:** [token-usage-audit.md](token-usage-audit.md)
 - **Ruang Lingkup:** `app/engine/`, `app/core/`, `app/server/`, `app/store/`, `app/ui/`, `app/web/`, dan data sesi di `app/data/chats/`
 
 ---

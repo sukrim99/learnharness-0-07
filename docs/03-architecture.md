@@ -117,5 +117,5 @@ sequenceDiagram
 4. **Thread Safety untuk Tkinter:** Pada mode `--legacy-tk`, seluruh callback worker dari background thread harus di-marshal ke main thread via `root.after(...)` dan memeriksa `widget.winfo_exists()` sebelum memodifikasi widget.
 5. **Isolasi Data Uji:** `AppStorage` mendukung parameter `data_dir` (seperti `tempfile.TemporaryDirectory()`) serta environment variable `LH_DATA_DIR` agar pengujian tidak mengotori data live pengguna.
 6. **Batas Direktori Editable vs Read-Only:**
-   - **Editable Application Root:** `app/`, `build_exe.py`, `build_exe.ps1`, `LearnHarness.spec`, `sync_github.ps1`, `README.md`, `docs/`.
+   - **Editable Application Root:** `app/`, `scripts/` (`build_exe.py`, `build_exe.ps1`, `sync_github.ps1`), `setup.cmd`, `setup.ps1`, `README.md`, `docs/`.
    - **Read-Only Harness Outputs (jangan dimodifikasi manual):** `capture/`, `checks/`, `inbox/`, `investigation.cany/`, `pinned/`, `reference/`, `craft.json`, `feed.json`, `usage.json`, `build-activity.log`.

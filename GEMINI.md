@@ -45,7 +45,7 @@ WindowsApps `python.exe` in `PATH` fails with `os error 1920` inside the sandbox
 
 - **Remote:** `origin` -> `https://github.com/sukrim99/learnharness-0-4-0-x64-setup.git` (branch `main`, `core.hooksPath = .githooks`).
 - **After every verified change:** Stage relevant changes, commit with a concise English message, and verify `origin/main` is updated. `.githooks/post-commit` auto-pushes outside the sandbox; if committing inside the sandbox, follow up with `git push origin main` (`BypassSandbox: true`).
-- **Manual sync:** Users can run `.\sync_github.ps1 "commit message"` to stage, commit, and push in one command.
+- **Manual sync:** Users can run `.\scripts\sync_github.ps1 "commit message"` to stage, commit, and push in one command.
 
 <!-- CODEGRAPH_START -->
 

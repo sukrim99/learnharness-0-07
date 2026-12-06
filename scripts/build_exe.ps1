@@ -7,7 +7,7 @@
 #>
 
 $ErrorActionPreference = "Stop"
-$RepoRoot = Split-Path -Parent $MyInvocation.MyCommand.Path
+$RepoRoot = Split-Path -Parent (Split-Path -Parent $MyInvocation.MyCommand.Path)
 Set-Location $RepoRoot
 
 Write-Host "`n[1/5] Memastikan main.py & fs_store.py siap untuk mode .exe (PyInstaller frozen)..." -ForegroundColor Cyan
@@ -83,6 +83,7 @@ $PyInstaller = Join-Path $RepoRoot "app\.venv\Scripts\pyinstaller.exe"
     --clean `
     --onefile `
     --windowed `
+    --specpath "build" `
     --name "LearnHarness" `
     --paths "app" `
     --add-data "app\web\dist;web/dist" `

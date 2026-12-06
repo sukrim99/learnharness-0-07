@@ -6,7 +6,7 @@
 
 * **Relasi:** [token-usage-audit.md](https://www.google.com/search?q=token-usage-audit.md) (`T1`–`T10`), [ux-and-adaptive-tone-audit.md](https://www.google.com/search?q=ux-and-adaptive-tone-audit.md) (`UX1`–`UX6`, `AT1`–`AT6`)
 
-* **Ruang Lingkup:** Seluruh codebase LearnHarness v0.7.0 (`app/core/`, `app/engine/`, `app/server/`, `app/store/`, `app/ui/`, `app/web/`, `build_exe.py`, dan `app/tests/`)
+* **Ruang Lingkup:** Seluruh codebase LearnHarness v0.7.0 (`app/core/`, `app/engine/`, `app/server/`, `app/store/`, `app/ui/`, `app/web/`, `scripts/build_exe.py`, dan `app/tests/`)
 
 ## 1. Ringkasan Eksekutif
 
@@ -118,7 +118,7 @@ Agar iterasi berikutnya tetap fokus dan tidak terjebak *over-engineering* atau r
 
 ### [x] `S4` — Overhead Cold-Start Packaging PyInstaller `--onefile`
 
-* **Lokasi:** `build_exe.py` (baris 88–103)
+* **Lokasi:** `scripts/build_exe.py` (baris 88–106)
 
 * **Akar Masalah:** Flag `--onefile` membungkus seluruh runtime Python, `pywebview`, `pypdf`, dan `app/web/dist` ke satu executable yang harus diekstrak ulang ke direktori temporer `_MEI*` setiap kali aplikasi dijalankan.
 
@@ -172,7 +172,7 @@ Agar iterasi berikutnya tetap fokus dan tidak terjebak *over-engineering* atau r
 
 ### [x] `UX10` — Guardrail Anti-Overengineering untuk Arsitektur Adaptive Tone (`AT1`–`AT6`)
 
-* **Lokasi:** `docs/Problem_note/ux-and-adaptive-tone-audit.md` (Bagian 2)
+* **Lokasi:** `docs/audits/ux-and-adaptive-tone-audit.md` (Bagian 2)
 
 * **Akar Masalah:** Rancangan `AT1`–`AT6` (dual-layer profile + EMA decay + `learner_signal` via `lh-tool` + micro check-in + popover override UI) sangat komprehensif, namun jika langsung dibangun penuh sebelum `UX1`–`UX4` dan `T1`–`T4` stabil, kompleksitas prompt dan state bisa menyulitkan debugging.
 
@@ -232,7 +232,7 @@ Urutan ini menyatukan `token-usage-audit.md`, `ux-and-adaptive-tone-audit.md`, d
 
 1. `UI1`, `S2` — Pecah 3 komponen monolit React dan kurangi duplikasi logika domain di `domain.ts`.
 
-2. `S3`, `S4`, `S5` — Tambahkan in-memory cache di `fs_store.py`, opsi build `--onedir` di `build_exe.py`, dan SSE reconnect/resync di `App.tsx`.
+2. `S3`, `S4`, `S5` — Tambahkan in-memory cache di `fs_store.py`, opsi build `--onedir` di `scripts/build_exe.py`, dan SSE reconnect/resync di `App.tsx`.
 
 3. `T2` — Evaluasi & implementasi worker persistent `agy --input-format stream-json`.
 

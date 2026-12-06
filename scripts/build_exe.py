@@ -8,7 +8,7 @@ import shutil
 import subprocess
 import sys
 
-ROOT = Path(__file__).resolve().parent
+ROOT = Path(__file__).resolve().parent.parent
 
 
 def run(cmd: list[str], cwd: Path | None = None) -> None:
@@ -96,6 +96,7 @@ def main() -> int:
         "--clean",
         mode_flag,
         "--windowed",
+        "--specpath", "build",
         "--name", "LearnHarness",
         "--paths", "app",
         "--add-data", "app\\web\\dist;web/dist",

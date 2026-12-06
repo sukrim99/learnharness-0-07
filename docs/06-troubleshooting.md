@@ -40,7 +40,7 @@ Daftar masalah yang paling sering ditemui saat menjalankan atau membangun LearnH
 
 - **Gejala:** Mengimpor file `.pdf` gagal dengan pesan bahwa `pypdf` belum terinstal.
 - **Penyebab:** Lingkungan Python aktif belum memiliki paket `pypdf` (yang memang opsional untuk core engine & unit test ringan, namun wajib untuk membaca `.pdf`).
-- **Solusi:** Pasang `pypdf` ke virtualenv aplikasi (`.\app\.venv\Scripts\pip.exe install pypdf`) atau jalankan ulang `.\build_exe.ps1` jika memakai `.exe`.
+- **Solusi:** Pasang `pypdf` ke virtualenv aplikasi (`.\app\.venv\Scripts\pip.exe install pypdf`) atau jalankan ulang `.\scripts\build_exe.ps1` jika memakai `.exe`.
 - **Catatan tambahan:** Hanya PDF dengan **selectable text** yang diekstrak (maksimum **120 halaman** pertama dan ukuran file `<= 25 MiB`). PDF hasil scan gambar murni tanpa lapisan teks akan menghasilkan teks kosong.
 
 ---

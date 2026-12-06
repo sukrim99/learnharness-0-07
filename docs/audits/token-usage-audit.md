@@ -2,7 +2,7 @@
 
 - **Tanggal:** 2026-12-06
 - **Status:** Living Audit / Pra-Implementasi (masih dalam tahap analisa mendalam)
-- **Relasi:** [ux-and-adaptive-tone-audit.md](file:///d:/CODE-REPO/learn-harnes-0-07/docs/Problem_note/ux-and-adaptive-tone-audit.md)
+- **Relasi:** [ux-and-adaptive-tone-audit.md](ux-and-adaptive-tone-audit.md)
 - **Ruang Lingkup:** `app/engine/`, `app/core/`, `app/server/`, `app/ui/`, `app/web/`, dan data sesi di `app/data/`
 
 ---
