@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from copy import deepcopy
 from datetime import datetime, timezone
 import json
 import os
@@ -51,6 +52,7 @@ class AppStorage:
         self.sources_file = self.graph_dir / "sources.json"
 
         self._lock = threading.RLock()
+        self._file_cache: dict[str, tuple[int, int, Any]] = {}
         self._ensure_dirs()
         if seed_if_empty:
             self._maybe_seed()
@@ -62,26 +64,48 @@ class AppStorage:
         self.practice_dir.mkdir(parents=True, exist_ok=True)
         self.flashcards_dir.mkdir(parents=True, exist_ok=True)
 
-    @staticmethod
-    def _read_json(path: Path, default: Any = None) -> Any:
-        if not path.exists():
-            return default
-        try:
-            return json.loads(path.read_text(encoding="utf-8"))
-        except Exception:
-            return default
+    def _invalidate_cache(self, path: Path) -> None:
+        self._file_cache.pop(str(path), None)
 
-    @staticmethod
-    def _write_json_atomic(path: Path, payload: Any) -> None:
+    def _read_json(self, path: Path, default: Any = None) -> Any:
+        if not path.exists():
+            self._invalidate_cache(path)
+            return deepcopy(default)
+        try:
+            st = path.stat()
+            key = str(path)
+            cached = self._file_cache.get(key)
+            if cached is not None and cached[0] == st.st_mtime_ns and cached[1] == st.st_size:
+                return deepcopy(cached[2])
+            data = json.loads(path.read_text(encoding="utf-8"))
+            self._file_cache[key] = (st.st_mtime_ns, st.st_size, data)
+            return deepcopy(data)
+        except Exception:
+            return deepcopy(default)
+
+    def _write_json_atomic(self, path: Path, payload: Any) -> None:
         path.parent.mkdir(parents=True, exist_ok=True)
         tmp = path.with_suffix(path.suffix + ".tmp")
         tmp.write_text(json.dumps(payload, indent=2, ensure_ascii=False), encoding="utf-8")
         os.replace(tmp, path)
+        try:
+            st = path.stat()
+            self._file_cache[str(path)] = (st.st_mtime_ns, st.st_size, deepcopy(payload))
+        except Exception:
+            self._invalidate_cache(path)
 
-    @staticmethod
-    def _read_jsonl(path: Path) -> list[dict[str, Any]]:
+    def _read_jsonl(self, path: Path) -> list[dict[str, Any]]:
         if not path.exists():
+            self._invalidate_cache(path)
             return []
+        try:
+            st = path.stat()
+            key = str(path)
+            cached = self._file_cache.get(key)
+            if cached is not None and cached[0] == st.st_mtime_ns and cached[1] == st.st_size:
+                return deepcopy(cached[2])
+        except Exception:
+            st = None
         rows: list[dict[str, Any]] = []
         for raw_line in path.read_text(encoding="utf-8", errors="replace").splitlines():
             line = raw_line.strip()
@@ -93,25 +117,27 @@ class AppStorage:
                     rows.append(obj)
             except Exception:
                 continue
-        return rows
+        if st is not None:
+            self._file_cache[str(path)] = (st.st_mtime_ns, st.st_size, rows)
+        return deepcopy(rows)
 
-    @staticmethod
-    def _append_jsonl(path: Path, lines: list[dict[str, Any]]) -> None:
+    def _append_jsonl(self, path: Path, lines: list[dict[str, Any]]) -> None:
         if not lines:
             return
         path.parent.mkdir(parents=True, exist_ok=True)
         with path.open("a", encoding="utf-8") as fh:
             for item in lines:
                 fh.write(json.dumps(item, ensure_ascii=False) + "\n")
+        self._invalidate_cache(path)
 
-    @staticmethod
-    def _rewrite_jsonl_atomic(path: Path, lines: list[dict[str, Any]]) -> None:
+    def _rewrite_jsonl_atomic(self, path: Path, lines: list[dict[str, Any]]) -> None:
         path.parent.mkdir(parents=True, exist_ok=True)
         tmp = path.with_suffix(path.suffix + ".tmp")
         with tmp.open("w", encoding="utf-8") as fh:
             for item in lines:
                 fh.write(json.dumps(item, ensure_ascii=False) + "\n")
         os.replace(tmp, path)
+        self._invalidate_cache(path)
 
     def _maybe_seed(self) -> None:
         with self._lock:
@@ -195,6 +221,7 @@ class AppStorage:
             deleted = False
             if p.exists():
                 p.unlink()
+                self._invalidate_cache(p)
                 deleted = True
             if self.coverage_file.exists():
                 rows = self._read_jsonl(self.coverage_file)

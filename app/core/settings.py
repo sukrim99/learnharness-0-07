@@ -32,6 +32,7 @@ BUILT_IN_THEMES = (
     "tokyo-night",
 )
 TRANSCRIPT_WIDTHS = ("narrow", "standard", "wide")
+TONE_STYLES = ("auto", "casual", "neutral", "concise", "technical")
 DEFAULT_PLUGINS: dict[str, bool] = {
     "flashcards": True,
     "codingQuestions": False,
@@ -47,7 +48,7 @@ DEFAULT_AGY_SLOTS: dict[str, dict[str, Any]] = {
 
 FACTORY_SETTINGS: dict[str, Any] = {
     "version": CURRENT_SETTINGS_VERSION,
-    "general": {"autoUpdate": True},
+    "general": {"autoUpdate": True, "toneStyle": "auto"},
     "dictation": {"language": "en"},
     "models": deepcopy(DEFAULT_AGY_SLOTS),
     "agent": {
@@ -65,7 +66,7 @@ FACTORY_SETTINGS: dict[str, Any] = {
         "sessionNameSerif": True,
         "mdRendering": {"headingWeight": 900, "boldColor": None, "italicColor": None},
     },
-    "graph": {"enabled": True, "rendering": True, "extractionChunkTokens": 4096},
+    "graph": {"enabled": True, "rendering": True, "autoExtract": True, "extractionChunkTokens": 4096},
     "compaction": {"thresholdTokens": 150_000},
     "plugins": deepcopy(DEFAULT_PLUGINS),
     "prompts": {},
@@ -157,17 +158,6 @@ def _sanitize_role_override(raw: Any) -> dict[str, Any] | None:
     level = raw.get("thinkingLevel")
     if isinstance(level, str) and level in THINKING_LEVELS:
         out["thinkingLevel"] = level
-    if isinstance(raw.get("plugins"), dict):
-        pl_out: dict[str, bool] = {}
-        for k in DEFAULT_PLUGINS:
-            if isinstance(raw["plugins"].get(k), bool):
-                pl_out[k] = raw["plugins"][k]
-        out["plugins"] = pl_out
-
-    if isinstance(raw.get("prompts"), dict):
-        from core.prompts import sanitize_prompt_overrides
-        out["prompts"] = sanitize_prompt_overrides(raw["prompts"])
-
     return out or None
 
 
@@ -200,6 +190,8 @@ def sanitize_user_settings(raw: Any) -> dict[str, Any] | None:
         g_out: dict[str, Any] = {}
         if isinstance(raw["general"].get("autoUpdate"), bool):
             g_out["autoUpdate"] = raw["general"]["autoUpdate"]
+        if raw["general"].get("toneStyle") in TONE_STYLES:
+            g_out["toneStyle"] = raw["general"]["toneStyle"]
         out["general"] = g_out
 
     if isinstance(raw.get("dictation"), dict):
@@ -277,6 +269,8 @@ def sanitize_user_settings(raw: Any) -> dict[str, Any] | None:
             gr_out["enabled"] = gr_raw["enabled"]
         if isinstance(gr_raw.get("rendering"), bool):
             gr_out["rendering"] = gr_raw["rendering"]
+        if isinstance(gr_raw.get("autoExtract"), bool):
+            gr_out["autoExtract"] = gr_raw["autoExtract"]
         tok = gr_raw.get("extractionChunkTokens")
         if _is_finite_num(tok) and float(tok) > 0:
             gr_out["extractionChunkTokens"] = max(EXTRACTION_CHUNK_TOKENS_FLOOR, math.floor(float(tok)))
@@ -289,6 +283,17 @@ def sanitize_user_settings(raw: Any) -> dict[str, Any] | None:
         if _is_finite_num(tok) and float(tok) > 0:
             c_out["thresholdTokens"] = max(COMPACTION_THRESHOLD_FLOOR, math.floor(float(tok)))
         out["compaction"] = c_out
+
+    if isinstance(raw.get("plugins"), dict):
+        pl_out: dict[str, bool] = {}
+        for k in DEFAULT_PLUGINS:
+            if isinstance(raw["plugins"].get(k), bool):
+                pl_out[k] = raw["plugins"][k]
+        out["plugins"] = pl_out
+
+    if isinstance(raw.get("prompts"), dict):
+        from core.prompts import sanitize_prompt_overrides
+        out["prompts"] = sanitize_prompt_overrides(raw["prompts"])
 
     return out
 
@@ -324,6 +329,16 @@ def resolve_settings(record: dict[str, Any] | None) -> dict[str, Any]:
                 base["appearance"][k] = v
         if isinstance(md, dict):
             base["appearance"]["mdRendering"].update(md)
+
+    if isinstance(clean.get("plugins"), dict):
+        base["plugins"].update(clean["plugins"])
+
+    if isinstance(clean.get("prompts"), dict):
+        for role, val in clean["prompts"].items():
+            if isinstance(val, str) and val.strip():
+                base["prompts"][role] = val.strip()
+            else:
+                base["prompts"].pop(role, None)
 
     return base
 

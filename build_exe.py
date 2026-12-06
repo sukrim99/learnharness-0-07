@@ -86,12 +86,15 @@ def main() -> int:
     print("\n[4/5] Menginstal PyInstaller, PyWebView, dan pypdf ...")
     run([str(venv_pip), "install", "--upgrade", "pyinstaller", "pywebview", "pypdf"])
 
-    print("\n[5/5] Membungkus menjadi 1 file dist\\LearnHarness.exe ...")
+    use_onefile = "--onefile" in sys.argv
+    mode_flag = "--onefile" if use_onefile else "--onedir"
+    mode_label = "1 file dist\\LearnHarness.exe" if use_onefile else "folder cepat dist\\LearnHarness\\LearnHarness.exe (--onedir)"
+    print(f"\n[5/5] Membungkus menjadi {mode_label} ...")
     run([
         str(pyinstaller),
         "--noconfirm",
         "--clean",
-        "--onefile",
+        mode_flag,
         "--windowed",
         "--name", "LearnHarness",
         "--paths", "app",
@@ -102,7 +105,7 @@ def main() -> int:
         "app\\main.py",
     ])
 
-    exe = ROOT / "dist" / "LearnHarness.exe"
+    exe = ROOT / "dist" / "LearnHarness.exe" if use_onefile else ROOT / "dist" / "LearnHarness" / "LearnHarness.exe"
     if not exe.is_file():
         raise SystemExit("[GAGAL] dist/LearnHarness.exe tidak terbentuk.")
     size_mb = exe.stat().st_size / (1024 * 1024)

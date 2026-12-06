@@ -10,6 +10,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 from typing import Any, Callable
@@ -171,6 +172,14 @@ def parse_tool_blocks(text: str) -> tuple[str, list[dict[str, Any]]]:
     return cleaned, calls
 
 
+
+def isolated_empty_cwd() -> str:
+    """Return a dedicated empty directory so non-repo agy calls never inherit repo GEMINI.md."""
+    d = Path(tempfile.gettempdir()) / "learnharness_empty_cwd"
+    d.mkdir(parents=True, exist_ok=True)
+    return str(d)
+
+
 @dataclass
 class AgyTurnResult:
     ok: bool
@@ -203,7 +212,7 @@ def run_prompt_stream(
 
     # Guard Windows CreateProcess 32k command-line limit
     safe_prompt = prompt if len(prompt) <= 20_000 else (prompt[:19_900] + "\n...[truncated]")
-    safe_effort = effort if effort in ("low", "medium", "high", "xhigh", "max") else "medium"
+    safe_effort = "minimal" if effort == "off" else (effort if effort in ("minimal", "low", "medium", "high", "xhigh", "max") else "medium")
 
     cmd = [
         binary,

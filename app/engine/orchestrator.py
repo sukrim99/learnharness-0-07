@@ -22,7 +22,7 @@ from core.layout import settle_layout
 from core.phases import phase_at3
 from core.plan_tree import PlanTreeError, create_tree
 from core.flashcards import build_cards_from_nodes
-from core.prompts import resolve_prompts
+from core.prompts import detect_language_and_tone_brief, resolve_prompts
 from core.question_core import quiz_input_problems
 from engine import agy_client, codegraph_bridge
 from store.fs_store import AppStorage
@@ -178,8 +178,61 @@ class LearningOrchestrator:
         model_id = (slot_cfg.get("model") or {}).get("id") or "gemini-4-neon-high"
         effort = slot_cfg.get("thinkingLevel") or "medium"
         if effort == "off":
-            effort = "low"
+            effort = "minimal"
         return str(model_id), str(effort)
+
+    @staticmethod
+    def _count_consecutive_dont_know(messages: list[dict[str, Any]]) -> int:
+        streak = 0
+        for msg in reversed(messages):
+            for part in reversed(msg.get("parts", [])):
+                if part.get("type") == "tool-quiz" and part.get("state") == "output-available":
+                    out = part.get("output") or {}
+                    if out.get("verdict") == "dont_know":
+                        streak += 1
+                    else:
+                        return streak
+        return streak
+
+    @staticmethod
+    def _record_usage(chat: dict[str, Any], raw_usage: dict[str, Any], *, is_background: bool = False) -> None:
+        usage = chat.setdefault("usage", {"inputTokens": 0, "outputTokens": 0})
+        inp = int(raw_usage.get("input_tokens", 0) or 0)
+        out = int(raw_usage.get("output_tokens", 0) or 0)
+        cache_read = int(raw_usage.get("cache_read_tokens", 0) or 0)
+        thinking = int(raw_usage.get("thinking_tokens", 0) or 0)
+        if is_background:
+            usage["backgroundTokens"] = int(usage.get("backgroundTokens", 0)) + inp + out
+        else:
+            usage["inputTokens"] = int(usage.get("inputTokens", 0)) + inp
+            usage["outputTokens"] = int(usage.get("outputTokens", 0)) + out
+            if inp > 0:
+                usage["contextTokens"] = inp
+            if cache_read > 0:
+                usage["cacheReadTokens"] = int(usage.get("cacheReadTokens", 0)) + cache_read
+            if thinking > 0:
+                usage["thinkingTokens"] = int(usage.get("thinkingTokens", 0)) + thinking
+
+    @staticmethod
+    def _find_similar_nodes(propositions: list[dict[str, Any]], existing_nodes: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        """Pre-filter existing graph nodes in Python so Stage 2 Auditor LLM call is skipped when no plausible duplicates exist."""
+        def _tokens(text: str) -> set[str]:
+            return {w for w in "".join(ch if ch.isalnum() else " " for ch in text.lower()).split() if len(w) >= 3}
+
+        prop_tokens = [_tokens(f"{p.get('name', '')} {p.get('statement', '')}") for p in propositions]
+        candidates: list[dict[str, Any]] = []
+        for node in existing_nodes:
+            ntoks = _tokens(f"{node.get('name', '')} {node.get('statement', '')}")
+            if not ntoks:
+                continue
+            for ptoks in prop_tokens:
+                if not ptoks:
+                    continue
+                overlap = len(ntoks & ptoks)
+                if overlap >= 2 or (overlap >= 1 and overlap / min(len(ntoks), len(ptoks)) >= 0.5):
+                    candidates.append({"id": node["id"], "name": node["name"]})
+                    break
+        return candidates[:40]
 
     def _prune_jobs(self, max_finished: int = 25) -> None:
         """Keep all active jobs plus at most `max_finished` newest completed/errored jobs."""
@@ -270,8 +323,14 @@ class LearningOrchestrator:
         plan_json: str | None,
         repo_path: str,
         extra_cg: str,
+        phase_sys_prompt: str | None = None,
+        tone_brief: str | None = None,
     ) -> str:
         sections = [f"[Phase: {phase}]"]
+        if phase_sys_prompt:
+            sections.append(f"ROLE TRANSITION INSTRUCTIONS:\n{phase_sys_prompt}")
+        if tone_brief:
+            sections.append(tone_brief)
         if plan_json is not None:
             sections.append(f"UPDATED PLAN TREE: {plan_json}")
         if repo_path and extra_cg:
@@ -356,61 +415,98 @@ class LearningOrchestrator:
                     self.storage.save_chat(chat)
                     self._emit("chat_updated", chat_id)
 
-                # Resolve session model or strong slot + CodeGraph enablement
+                cfg = self.storage.get_resolved_settings()
                 sess_cfg = chat.get("settings") or {}
                 strong_m, strong_e = self._resolve_slot("strong")
-                model_id = (sess_cfg.get("model") or {}).get("id") or strong_m
-                effort = sess_cfg.get("thinkingLevel") or strong_e
-                if effort == "off":
-                    effort = "low"
+                cheap_m, cheap_e = self._resolve_slot("cheap")
+                explicit_model = (sess_cfg.get("model") or {}).get("id")
+                explicit_effort = sess_cfg.get("thinkingLevel")
 
-                cfg = self.storage.get_resolved_settings()
                 cg_cfg = (cfg.get("agent") or {}).get("codegraph") or {}
                 cg_enabled = bool(cg_cfg.get("enabled", True))
+                tone_style = str((cfg.get("general") or {}).get("toneStyle") or "auto")
+                tone_brief = detect_language_and_tone_brief(chat.get("messages", []), tone_style=tone_style)
 
                 repo_path = ""
                 if cg_enabled:
                     repo_path = str(chat.get("repoPath") or "").strip()
                     if not repo_path:
                         repo_path = str(cg_cfg.get("defaultRepo") or "").strip()
+                effective_cwd = repo_path if repo_path and Path(repo_path).is_dir() else agy_client.isolated_empty_cwd()
+
+                # T6: Auto-compaction when contextTokens exceeds compaction.thresholdTokens
+                compaction_threshold = int((cfg.get("compaction") or {}).get("thresholdTokens", 150_000))
+                current_ctx = int((chat.get("usage") or {}).get("contextTokens", 0))
+                conv_id = chat.get("agyConversationId")
+                force_full_prompt = False
+                if conv_id and current_ctx >= compaction_threshold:
+                    self._emit("turn_status", {"chatId": chat_id, "stage": "compacting"})
+                    conv_id = None
+                    chat["agyConversationId"] = None
+                    chat["compactionCount"] = int(chat.get("compactionCount", 0)) + 1
+                    force_full_prompt = True
 
                 assistant_parts: list[dict[str, Any]] = []
-                conv_id = chat.get("agyConversationId")
                 extra_cg = (codegraph_context or "") if cg_enabled else ""
                 latest_delta_input = (turn_input or clean_user_text).strip()
-                force_full_prompt = False
+                probe_handoff_triggered = False
 
                 for hop in range(3):
                     if cancel_ev.is_set():
                         break
-                    phase = phase_at3(chat.get("messages", []))
+                    # Reflect in-flight probe_done immediately when auto-handing off
+                    virtual_messages = chat.get("messages", []) + (
+                        [{"role": "assistant", "parts": assistant_parts}] if assistant_parts else []
+                    )
+                    phase = phase_at3(virtual_messages)
                     eff_prompts = resolve_prompts(cfg.get("prompts"))
                     sys_prompt = eff_prompts["prober"] if phase == "probe" else eff_prompts["teacher"]
+
+                    # T3: Phase-based model/effort routing when session has no explicit override
+                    if phase == "probe":
+                        model_id = explicit_model or cheap_m
+                        effort = explicit_effort or cheap_e
+                    else:
+                        model_id = explicit_model or strong_m
+                        effort = explicit_effort or strong_e
+                    if effort == "off":
+                        effort = "minimal"
+
+                    # UX6: Emit stage status
+                    stage_name = "probing" if phase == "probe" else ("planning" if phase == "plan" else "teaching")
+                    self._emit("turn_status", {"chatId": chat_id, "stage": stage_name})
+
+                    # UX3: Guardrail hint if learner hit 2+ consecutive dont_know
+                    if phase == "probe" and self._count_consecutive_dont_know(virtual_messages) >= 2:
+                        sys_prompt = (
+                            sys_prompt
+                            + "\nIMPORTANT: The learner already selected 'I don't know' 2+ times. "
+                            "Stop probing immediately and emit `probe_done` anchored at beginner foundations."
+                        )
+
                     plan_tree = chat.get("planTree") or {"nodes": [], "edges": [], "version": 0}
                     plan_ver = int(plan_tree.get("version", 0))
                     plan_json = json.dumps(plan_tree, ensure_ascii=False)
                     last_phase = chat.get("agyLastPhase")
                     last_plan_ver = int(chat.get("agyLastPlanVersion", -1))
 
-                    can_use_delta = (
-                        bool(conv_id)
-                        and not force_full_prompt
-                        and hop == 0
-                        and last_phase == phase
-                        and bool(latest_delta_input)
-                    )
+                    # T4: Use delta prompt whenever conv_id is active (including phase transitions & hops)
+                    can_use_delta = bool(conv_id) and not force_full_prompt and (bool(latest_delta_input) or hop > 0)
                     if can_use_delta:
+                        phase_changed = last_phase != phase
                         full_prompt = self._build_delta_prompt(
                             phase=phase,
                             latest_input=latest_delta_input,
-                            plan_json=plan_json if plan_ver != last_plan_ver else None,
+                            plan_json=plan_json if (plan_ver != last_plan_ver or phase_changed) else None,
                             repo_path=repo_path,
                             extra_cg=extra_cg,
+                            phase_sys_prompt=sys_prompt if phase_changed else None,
+                            tone_brief=tone_brief if (phase_changed or hop == 0) else None,
                         )
                     else:
                         transcript = self._render_transcript_for_prompt(chat)
                         full_prompt = self._build_full_prompt(
-                            sys_prompt=sys_prompt,
+                            sys_prompt=f"{sys_prompt}\n\n{tone_brief}",
                             chat=chat,
                             phase=phase,
                             plan_json=plan_json,
@@ -425,7 +521,7 @@ class LearningOrchestrator:
                         model=model_id,
                         effort=effort,
                         conversation_id=conv_id,
-                        cwd=repo_path if repo_path and Path(repo_path).is_dir() else None,
+                        cwd=effective_cwd,
                         on_delta=on_delta,
                         cancel_event=cancel_ev,
                     )
@@ -437,7 +533,7 @@ class LearningOrchestrator:
                         force_full_prompt = True
                         transcript = self._render_transcript_for_prompt(chat)
                         retry_prompt = self._build_full_prompt(
-                            sys_prompt=sys_prompt,
+                            sys_prompt=f"{sys_prompt}\n\n{tone_brief}",
                             chat=chat,
                             phase=phase,
                             plan_json=plan_json,
@@ -451,7 +547,7 @@ class LearningOrchestrator:
                             model=model_id,
                             effort=effort,
                             conversation_id=None,
-                            cwd=repo_path if repo_path and Path(repo_path).is_dir() else None,
+                            cwd=effective_cwd,
                             on_delta=on_delta,
                             cancel_event=cancel_ev,
                         )
@@ -460,9 +556,7 @@ class LearningOrchestrator:
                         conv_id = res.conversation_id
                         chat["agyConversationId"] = conv_id
 
-                    usage = chat.setdefault("usage", {"inputTokens": 0, "outputTokens": 0})
-                    usage["inputTokens"] = int(usage.get("inputTokens", 0)) + int(res.usage.get("input_tokens", 0))
-                    usage["outputTokens"] = int(usage.get("outputTokens", 0)) + int(res.usage.get("output_tokens", 0))
+                    self._record_usage(chat, res.usage, is_background=False)
 
                     if not res.ok:
                         if res.aborted:
@@ -481,10 +575,12 @@ class LearningOrchestrator:
                     if clean_prose:
                         assistant_parts.append({"type": "text", "text": clean_prose})
 
-                    need_codegraph_hop = False
+                    need_hop = False
+                    cg_snippets: list[str] = []
                     for tc in tool_calls:
                         tname = tc.get("tool")
                         if tname == "codegraph_explore" and cg_enabled and repo_path and hop < 2:
+                            self._emit("turn_status", {"chatId": chat_id, "stage": "codegraph"})
                             q = str(tc.get("query", "")).strip() or chat.get("title", "")
                             cg_res = codegraph_bridge.explore(repo_path, q)
                             snippet = codegraph_bridge.extract_code_context_snippet(cg_res)
@@ -499,9 +595,9 @@ class LearningOrchestrator:
                                     "files": cg_res.files_referenced,
                                 },
                             })
-                            extra_cg = snippet
+                            cg_snippets.append(f"[Query: {q}]\n{snippet}")
                             latest_delta_input = f"CodeGraph exploration for `{q}` completed."
-                            need_codegraph_hop = True
+                            need_hop = True
                         elif tname == "plan_init":
                             try:
                                 tree = create_tree(
@@ -533,6 +629,14 @@ class LearningOrchestrator:
                                 "input": tc,
                                 "output": {"ok": True},
                             })
+                            # UX1: Auto-handoff immediately to Teacher so plan_init + step 1 runs without dead-end
+                            if not probe_handoff_triggered and hop < 2:
+                                probe_handoff_triggered = True
+                                latest_delta_input = (
+                                    "Probing just concluded (`probe_done`). Immediately author the DAG lesson roadmap via `plan_init` "
+                                    "and begin teaching the first foundational node."
+                                )
+                                need_hop = True
                         elif tname in ("quiz", "ask_user_question"):
                             if tname == "quiz":
                                 probs = quiz_input_problems(tc)
@@ -545,7 +649,12 @@ class LearningOrchestrator:
                                 "input": tc,
                             })
 
-                    if not need_codegraph_hop:
+                    if cg_snippets:
+                        extra_cg = "\n\n---\n\n".join(cg_snippets)
+                    else:
+                        extra_cg = ""
+
+                    if not need_hop:
                         break
 
                 if assistant_parts:
@@ -570,7 +679,8 @@ class LearningOrchestrator:
 
     def _maybe_trigger_extraction(self, chat_id: str) -> None:
         cfg = self.storage.get_resolved_settings()
-        if not cfg.get("graph", {}).get("enabled", True):
+        graph_cfg = cfg.get("graph", {})
+        if not graph_cfg.get("enabled", True) or not graph_cfg.get("autoExtract", True):
             return
         chat = self.storage.get_chat(chat_id)
         if not chat:
@@ -710,21 +820,31 @@ class LearningOrchestrator:
         coverage_entries: list[dict[str, Any]],
         cancel_event: threading.Event,
     ) -> None:
+        cfg = self.storage.get_resolved_settings()
+        eff_prompts = resolve_prompts(cfg.get("prompts"))
         model_id, effort = self._resolve_slot("cheap")
+        empty_cwd = agy_client.isolated_empty_cwd()
         existing_nodes = self.storage.get_nodes()
         same_source_nodes = [
-            {"id": n["id"], "name": n["name"], "statement": n["statement"]}
+            {"id": n["id"], "name": n["name"]}
             for n in existing_nodes
             if any(p.get("chatId") == source_id for p in n.get("provenance", []))
         ]
 
         ext_prompt = (
-            f"{EXTRACTOR_SYSTEM}\n\n"
+            f"{eff_prompts['extractor']}\n\n"
             f"THE GRAPH SO FAR FOR THIS SOURCE:\n{json.dumps(same_source_nodes[:40], ensure_ascii=False)}\n\n"
             f"SOURCE TEXT:\n{source_text}"
         )
-        res1 = agy_client.run_prompt_stream(ext_prompt, model=model_id, effort=effort, cancel_event=cancel_event)
+        res1 = agy_client.run_prompt_stream(
+            ext_prompt, model=model_id, effort=effort, cwd=empty_cwd, cancel_event=cancel_event
+        )
+        chat_for_bg = self.storage.get_chat(source_id)
+        if chat_for_bg:
+            self._record_usage(chat_for_bg, res1.usage, is_background=True)
         if not res1.ok:
+            if chat_for_bg:
+                self.storage.save_chat(chat_for_bg)
             raise RuntimeError(res1.error or "Extractor failed")
         findings = self._extract_json_obj(res1.response)
         if not isinstance(findings.get("propositions"), list):
@@ -732,21 +852,28 @@ class LearningOrchestrator:
         if not isinstance(findings.get("chains"), list):
             findings["chains"] = []
 
-        # Stage 2: Auditor identity check against existing global nodes
+        # Stage 2: Pre-filtered Auditor check (skip LLM call completely if no plausible duplicate candidates exist)
         verdicts: dict[str, Any] = {"links": []}
         if existing_nodes and findings["propositions"]:
-            catalog = [{"id": n["id"], "name": n["name"], "statement": n["statement"]} for n in existing_nodes[:80]]
-            aud_prompt = (
-                f"{AUDITOR_SYSTEM}\n\n"
-                f"EXISTING GRAPH NODES:\n{json.dumps(catalog, ensure_ascii=False)}\n\n"
-                f"NEW PROPOSITIONS:\n{json.dumps(findings['propositions'], ensure_ascii=False)}"
-            )
-            res2 = agy_client.run_prompt_stream(aud_prompt, model=model_id, effort=effort, cancel_event=cancel_event)
-            if res2.ok:
-                try:
-                    verdicts = self._extract_json_obj(res2.response)
-                except Exception:
-                    verdicts = {"links": []}
+            candidates = self._find_similar_nodes(findings["propositions"], existing_nodes)
+            if candidates:
+                aud_prompt = (
+                    f"{eff_prompts['auditor']}\n\n"
+                    f"EXISTING GRAPH NODES:\n{json.dumps(candidates, ensure_ascii=False)}\n\n"
+                    f"NEW PROPOSITIONS:\n{json.dumps(findings['propositions'], ensure_ascii=False)}"
+                )
+                res2 = agy_client.run_prompt_stream(
+                    aud_prompt, model=model_id, effort=effort, cwd=empty_cwd, cancel_event=cancel_event
+                )
+                if chat_for_bg:
+                    self._record_usage(chat_for_bg, res2.usage, is_background=True)
+                if res2.ok:
+                    try:
+                        verdicts = self._extract_json_obj(res2.response)
+                    except Exception:
+                        verdicts = {"links": []}
+        if chat_for_bg:
+            self.storage.save_chat(chat_for_bg)
 
         # Stage 3: Deterministic merge + simplify + incremental layout settle
         existing_chains = self.storage.get_chains()
@@ -798,7 +925,7 @@ class LearningOrchestrator:
                     "Return ONLY JSON: {\"problems\": [{\"id\": \"q1\", \"prompt\": \"...\", \"hint\": \"...\"}]}\n\n"
                     f"PROPOSITIONS:\n{prop_summary}"
                 )
-                res = agy_client.run_prompt_stream(prompt, model=model_id, effort=effort, cancel_event=job.cancel_event)
+                res = agy_client.run_prompt_stream(prompt, model=model_id, effort=effort, cwd=agy_client.isolated_empty_cwd(), cancel_event=job.cancel_event)
                 if not res.ok:
                     raise RuntimeError(res.error or "Practice generator failed")
                 parsed = self._extract_json_obj(res.response)
@@ -889,7 +1016,7 @@ class LearningOrchestrator:
                     f"PROBLEM:\n{target['prompt']}\n\nLEARNER ANSWER:\n{answer_text}"
                 )
                 res = agy_client.run_prompt_stream(
-                    prompt, model=model_id, effort=effort, cancel_event=job.cancel_event
+                    prompt, model=model_id, effort=effort, cwd=agy_client.isolated_empty_cwd(), cancel_event=job.cancel_event
                 )
                 if not res.ok:
                     raise RuntimeError(res.error or "Grading failed")
@@ -934,16 +1061,20 @@ class LearningOrchestrator:
         cfg = self.storage.get_resolved_settings()
         eff_prompts = resolve_prompts(cfg.get("prompts"))
         model_id, effort = self._resolve_slot("cheap")
+        tone_style = str((cfg.get("general") or {}).get("toneStyle") or "auto")
+        tone_brief = detect_language_and_tone_brief(chat.get("messages", []), tone_style=tone_style)
+        side_conv_id = chat.get("agySideConversationId")
 
-        transcript_tail = self._render_transcript_for_prompt(chat, max_chars=3000)
-        parts = [
-            eff_prompts["side"],
-            f"MAIN SESSION TITLE: {chat.get('title', '')}",
-        ]
+        parts: list[str] = []
+        if not side_conv_id:
+            parts.append(eff_prompts["side"])
+            parts.append(tone_brief)
+            parts.append(f"MAIN SESSION TITLE: {chat.get('title', '')}")
+            transcript_tail = self._render_transcript_for_prompt(chat, max_chars=2400)
+            if transcript_tail:
+                parts.append("RECENT MAIN CONTEXT:\n" + transcript_tail)
         if cited_text.strip():
             parts.append("CITED EXCERPT:\n> " + cited_text.strip()[:1800])
-        if transcript_tail:
-            parts.append("RECENT MAIN CONTEXT:\n" + transcript_tail)
         parts.append("SIDE QUESTION:\n" + clean_q)
         prompt = "\n\n".join(parts)
 
@@ -951,8 +1082,13 @@ class LearningOrchestrator:
             prompt=prompt,
             model=model_id,
             effort=effort,
+            conversation_id=side_conv_id,
+            cwd=agy_client.isolated_empty_cwd(),
             timeout_seconds=90,
         )
+        if res.conversation_id:
+            chat["agySideConversationId"] = res.conversation_id
+        self._record_usage(chat, res.usage, is_background=True)
         answer = res.response.strip() if res.ok and res.response.strip() else (res.error or "No response from local agy.")
         entry = {
             "id": _new_id("side"),

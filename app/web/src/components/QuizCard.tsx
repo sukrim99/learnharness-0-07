@@ -40,7 +40,7 @@ export function QuizCard({
   const [expanded, setExpanded] = useState(!startCollapsed || isAnswered);
   const [selected, setSelected] = useState<string[]>([]);
   const [dontKnow, setDontKnow] = useState(false);
-  const [confidence, setConfidence] = useState(65);
+  const [confidence: dontKnow ? 0 : confidence, setConfidence] = useState(65);
   const [thinking, setThinking] = useState("");
   const [submitting, setSubmitting] = useState(false);
 
@@ -79,7 +79,7 @@ export function QuizCard({
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  });
+  }, [keyboardActive, isAnswered, expanded, shuffledOptions, multiSelect, submitting]);
 
   if (!expanded && !isAnswered) {
     return (
@@ -282,12 +282,13 @@ export function QuizCard({
                   min={0}
                   max={100}
                   step={5}
-                  value={confidence}
+                  disabled={dontKnow}
+                  value={dontKnow ? 0 : confidence}
                   onChange={(e) => setConfidence(Number(e.target.value))}
-                  className="lh-slider flex-1"
+                  className="lh-slider flex-1 disabled:opacity-40"
                 />
                 <span className="w-10 text-right font-mono text-[12px] font-semibold text-amber tabular-nums">
-                  {confidence}%
+                  {dontKnow ? "—" : `${confidence}%`}
                 </span>
               </div>
             ) : null}

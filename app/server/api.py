@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from copy import deepcopy
 from datetime import datetime, timezone
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -797,9 +798,51 @@ class _RequestHandler(BaseHTTPRequestHandler):
             rating = body.get("rating")
             if not isinstance(rating, int) or rating not in (1, 2, 3, 4):
                 raise _ApiError(HTTPStatus.BAD_REQUEST, "rating must be 1, 2, 3, or 4")
+            prev_snapshot = {k: deepcopy(card[k]) for k in ("state", "stability", "difficulty", "elapsedDays", "scheduledDays", "reps", "lapses", "due", "lastReview") if k in card}
             updated = schedule_fsrs6(card, rating)
+            updated["prevReviewSnapshot"] = prev_snapshot
             storage.upsert_flashcard(updated)
             srv.broker.publish("flashcards_updated", {"reviewed": card_id})
+            self._send_json(
+                HTTPStatus.OK,
+                {"card": {**updated, "isDue": is_card_due(updated), "intervalPreviews": preview_intervals(updated)}},
+            )
+            return
+
+        if len(segs) == 4 and segs[:2] == ["api", "flashcards"] and segs[3] == "undo" and method == "POST":
+            card_id = self._validate_id(segs[2], "card_id")
+            card = storage.get_flashcard(card_id)
+            if not card:
+                raise _ApiError(HTTPStatus.NOT_FOUND, "Flashcard not found")
+            snap = card.get("prevReviewSnapshot")
+            if not isinstance(snap, dict) or not snap:
+                raise _ApiError(HTTPStatus.BAD_REQUEST, "No previous review state to undo")
+            restored = dict(card)
+            restored.update(deepcopy(snap))
+            restored.pop("prevReviewSnapshot", None)
+            storage.upsert_flashcard(restored)
+            srv.broker.publish("flashcards_updated", {"undone": card_id})
+            self._send_json(
+                HTTPStatus.OK,
+                {"card": {**restored, "isDue": is_card_due(restored), "intervalPreviews": preview_intervals(restored)}},
+            )
+            return
+
+        if len(segs) == 3 and segs[:2] == ["api", "flashcards"] and method == "PATCH":
+            card_id = self._validate_id(segs[2], "card_id")
+            card = storage.get_flashcard(card_id)
+            if not card:
+                raise _ApiError(HTTPStatus.NOT_FOUND, "Flashcard not found")
+            body = self._read_json_body()
+            updated = dict(card)
+            if isinstance(body.get("front"), str) and body["front"].strip():
+                updated["front"] = body["front"].strip()[:2000]
+            if isinstance(body.get("back"), str) and body["back"].strip():
+                updated["back"] = body["back"].strip()[:4000]
+            if isinstance(body.get("sourceTitle"), str):
+                updated["sourceTitle"] = body["sourceTitle"].strip()[:120]
+            storage.upsert_flashcard(updated)
+            srv.broker.publish("flashcards_updated", {"updated": card_id})
             self._send_json(
                 HTTPStatus.OK,
                 {"card": {**updated, "isDue": is_card_due(updated), "intervalPreviews": preview_intervals(updated)}},
@@ -885,7 +928,7 @@ class _RequestHandler(BaseHTTPRequestHandler):
                         "chars": len(info["text"]),
                     })
                     if body.get("importToGraph", True) and info["text"]:
-                        orch.start_notes_import(info["name"], info["text"], source_id=make_source_id_for_path(info["path"]))
+                        orch.import_text_into_graph(source_id=make_source_id_for_path(info["path"]), title=info["name"], text=info["text"], kind="notes-import")
                 except Exception as exc:
                     extracted.append({"name": fp.name, "path": str(fp), "error": str(exc)})
             self._send_json(HTTPStatus.OK, {"files": extracted, "count": len(extracted)})

@@ -45,6 +45,8 @@ interface SessionWorkspaceProps {
   chat: ChatSession;
   isRunning: boolean;
   streamingText: string;
+  streamingToolActive?: boolean;
+  turnStage?: string;
   turnError: string | null;
   models: AgyModel[];
   compactionThreshold: number;
@@ -132,6 +134,8 @@ export function SessionWorkspace({
   chat,
   isRunning,
   streamingText,
+  streamingToolActive = false,
+  turnStage = "",
   turnError,
   models,
   compactionThreshold,
@@ -191,6 +195,9 @@ export function SessionWorkspace({
 
   const totalTokens =
     (chat.usage?.inputTokens ?? 0) + (chat.usage?.outputTokens ?? 0);
+  const contextTokens = chat.usage?.contextTokens ?? totalTokens;
+  const bgTokens = chat.usage?.backgroundTokens ?? 0;
+  const tokenBreakdownTitle = `Context window: ${formatTokensExact(contextTokens)} / ${formatTokensExact(compactionThreshold)} tok | Cumulative in: ${formatTokensExact(chat.usage?.inputTokens ?? 0)}, out: ${formatTokensExact(chat.usage?.outputTokens ?? 0)}${bgTokens > 0 ? `, background: ${formatTokensExact(bgTokens)}` : ""}`;
 
   // Determine the latest pending quiz/question toolCallId for [1]-[9] shortcuts
   const latestPendingToolId = useMemo(() => {
@@ -525,7 +532,21 @@ export function SessionWorkspace({
                 <div className="flex items-center justify-between rounded-md border border-border-hairline bg-surface-2 px-3 py-2 text-[12px]">
                   <span className="inline-flex items-center gap-2 text-fg-muted">
                     <Loader2 className="h-3.5 w-3.5 animate-spin text-amber" strokeWidth={2} aria-hidden="true" />
-                    <span>Thinking and streaming…</span>
+                    <span>
+                      {streamingToolActive
+                        ? "Preparing interactive quiz / roadmap…"
+                        : turnStage === "probing"
+                          ? "Probing understanding…"
+                          : turnStage === "codegraph"
+                            ? "Exploring CodeGraph…"
+                            : turnStage === "planning"
+                              ? "Building lesson plan…"
+                              : turnStage === "compacting"
+                                ? "Compacting session context…"
+                                : turnStage === "teaching"
+                                  ? "Teaching & streaming…"
+                                  : "Thinking and streaming…"}
+                    </span>
                   </span>
                   <button
                     type="button"
@@ -625,8 +646,12 @@ export function SessionWorkspace({
                 ) : null}
               </div>
 
-              <div className="font-mono text-[11px] text-fg-muted tabular-nums">
-                {formatTokensExact(totalTokens)} / {formatTokensExact(compactionThreshold)} tok
+              <div
+                title={tokenBreakdownTitle}
+                className="font-mono text-[11px] text-fg-muted tabular-nums"
+              >
+                {formatTokensExact(contextTokens)} / {formatTokensExact(compactionThreshold)} ctx
+                {bgTokens > 0 ? ` · +${formatTokensExact(bgTokens)} bg` : ""}
               </div>
             </div>
 

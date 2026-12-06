@@ -233,10 +233,31 @@ export const api = {
       body: JSON.stringify({ rating }),
     }),
 
+  undoFlashcardReview: (cardId: string) =>
+    requestJson<{ card: FlashcardItem }>(`/api/flashcards/${encodeURIComponent(cardId)}/undo`, {
+      method: "POST",
+      body: JSON.stringify({}),
+    }),
+
+  updateFlashcard: (cardId: string, payload: { front?: string; back?: string; sourceTitle?: string }) =>
+    requestJson<{ card: FlashcardItem }>(`/api/flashcards/${encodeURIComponent(cardId)}`, {
+      method: "PATCH",
+      body: JSON.stringify(payload),
+    }),
+
   deleteFlashcard: (cardId: string) =>
     requestJson<{ ok: boolean }>(`/api/flashcards/${encodeURIComponent(cardId)}`, {
       method: "DELETE",
     }),
+
+  extractNotesFile: (path: string, importToGraph = true) =>
+    requestJson<{ files: Array<{ name: string; path: string; kind?: string; pages?: number; chars?: number; error?: string }>; count: number }>(
+      "/api/notes/extract-file",
+      {
+        method: "POST",
+        body: JSON.stringify({ path, importToGraph }),
+      }
+    ),
 
   // Editable Prompts (v0.7.0)
   getPrompts: () => requestJson<PromptsPayload>("/api/prompts"),

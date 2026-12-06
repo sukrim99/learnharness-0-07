@@ -28,12 +28,18 @@ import type {
   UserSettings,
 } from "./types/api";
 
-function stripTrailingToolFence(raw: string): string {
-  const idx = raw.lastIndexOf("```lh-tool");
-  if (idx === -1) return raw;
-  const after = raw.slice(idx + 10);
-  if (after.includes("```")) return raw;
-  return raw.slice(0, idx).trimEnd();
+function stripStreamingToolFences(raw: string): { text: string; hasToolBlock: boolean } {
+  let hasToolBlock = false;
+  let cleaned = raw.replace(/```lh-tool[\s\S]*?```/g, () => {
+    hasToolBlock = true;
+    return "";
+  });
+  const openIdx = cleaned.lastIndexOf("```lh-tool");
+  if (openIdx !== -1) {
+    hasToolBlock = true;
+    cleaned = cleaned.slice(0, openIdx);
+  }
+  return { text: cleaned.replace(/\n{3,}/g, "\n\n").trim(), hasToolBlock };
 }
 
 export function App() {
@@ -56,6 +62,7 @@ export function App() {
   const [runningChatIds, setRunningChatIds] = useState<string[]>([]);
   const [streamingMap, setStreamingMap] = useState<Record<string, string>>({});
   const [turnErrorMap, setTurnErrorMap] = useState<Record<string, string>>({});
+  const [turnStageMap, setTurnStageMap] = useState<Record<string, string>>({});
 
   const [workspace, setWorkspace] = useState<WorkspaceView>("graph");
   const [activeChatId, setActiveChatId] = useState<string | null>(null);
@@ -241,12 +248,37 @@ export function App() {
       }
     });
 
+    es.addEventListener("turn_status", (e) => {
+      const data = parseData(e as MessageEvent);
+      const cid = typeof data.chatId === "string" ? data.chatId : "";
+      const stage = typeof data.stage === "string" ? data.stage : "";
+      if (cid && stage) {
+        setTurnStageMap((prev) => ({ ...prev, [cid]: stage }));
+      }
+    });
+
     es.addEventListener("agy_refreshed", (e) => {
       const data = parseData(e as MessageEvent);
       if (Array.isArray(data.models)) setModels(data.models as AgyModel[]);
       if (Array.isArray(data.usage)) setUsage(data.usage as AgyUsageRow[]);
       if (typeof data.ok === "boolean") setAgyReady(data.ok);
     });
+
+    let hadSseError = false;
+    es.onerror = () => {
+      hadSseError = true;
+    };
+    es.onopen = () => {
+      if (hadSseError) {
+        hadSseError = false;
+        void api.bootstrap().then((b) => {
+          setChats(b.chats);
+          setGraph(b.graph);
+          setJobs(b.jobs);
+          setFlashcards(b.flashcards ?? []);
+        }).catch(() => {});
+      }
+    };
 
     return () => {
       es.close();
@@ -468,7 +500,9 @@ export function App() {
           <SessionWorkspace
             chat={activeChat}
             isRunning={runningChatIds.includes(activeChat.id)}
-            streamingText={stripTrailingToolFence(streamingMap[activeChat.id] ?? "")}
+            streamingText={stripStreamingToolFences(streamingMap[activeChat.id] ?? "").text}
+            streamingToolActive={stripStreamingToolFences(streamingMap[activeChat.id] ?? "").hasToolBlock}
+            turnStage={turnStageMap[activeChat.id] ?? ""}
             turnError={turnErrorMap[activeChat.id] ?? null}
             models={models}
             compactionThreshold={settings.compaction.thresholdTokens}
@@ -543,6 +577,14 @@ export function App() {
               const { card } = await api.reviewFlashcard(cardId, rating);
               setFlashcards((prev) => prev.map((c) => (c.id === card.id ? card : c)));
             }}
+            onUndoCard={async (cardId) => {
+              const res = await api.undoFlashcardReview(cardId);
+              setFlashcards((prev) => prev.map((c) => (c.id === cardId ? res.card : c)));
+            }}
+            onUpdateCard={async (cardId, payload) => {
+              const res = await api.updateFlashcard(cardId, payload);
+              setFlashcards((prev) => prev.map((c) => (c.id === cardId ? res.card : c)));
+            }}
             onDeleteCard={async (cardId) => {
               await api.deleteFlashcard(cardId);
               setFlashcards((prev) => prev.filter((c) => c.id !== cardId));
@@ -601,8 +643,15 @@ export function App() {
             onPickFileFallback={async () => {
               try {
                 const res = await api.pickFile();
-                if (!res.unsupported && !res.error && !res.cancelled && res.text && res.name) {
-                  return { name: res.name, text: res.text };
+                if (!res.unsupported && !res.error && !res.cancelled) {
+                  if (res.path && /\.(pdf|tex|rst|adoc)$/i.test(res.path)) {
+                    const ex = await api.extractNotesFile(res.path, true);
+                    setLiveAnnouncement(`Extracted ${ex.count} file(s) into Knowledge Graph.`);
+                    return { name: res.name || res.path, text: "" };
+                  }
+                  if (res.text && res.name) {
+                    return { name: res.name, text: res.text };
+                  }
                 }
               } catch {
                 // fall back to browser <input type="file">

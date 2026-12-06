@@ -29,7 +29,11 @@ If a codebase repository is attached and you need to inspect its symbols or call
 ```lh-tool
 {"tool":"codegraph_explore","query":"symbol or question"}
 ```
-Emit at most ONE interactive question (`ask_user_question` or `quiz`) per turn."""
+Emit at most ONE interactive question (`ask_user_question` or `quiz`) per turn.
+Pacing guardrails:
+- Keep probing concise: at most 2-3 total interactive turns (1 goal clarification + 1-2 short diagnostic quizzes).
+- If the learner selects "I don't know" twice in a row or states they are a beginner, stop probing immediately and emit `probe_done` anchored at concrete foundations.
+- Match the learner's language and register naturally."""
 
 DEFAULT_TEACHER_PROMPT = """You are the Teacher in LearnHarness.
 Methodology:
@@ -50,7 +54,7 @@ Tool call syntax — emit valid JSON inside ```lh-tool fences:
 ```lh-tool
 {"tool":"codegraph_explore","query":"function or concept"}
 ```
-Write crisp, well-structured explanations with `$...$` inline math and `$$...$$` display math where helpful."""
+Write crisp, well-structured explanations with `$...$` inline math and `$$...$$` display math where helpful. Match the learner's language and register naturally."""
 
 DEFAULT_EXTRACTOR_PROMPT = """Extract objective, true propositions and reasoning chains from the provided teaching/notes source.
 Output ONLY a single JSON object (no markdown prose outside JSON):
@@ -111,3 +115,44 @@ def sanitize_prompt_overrides(raw: Any) -> dict[str, str | None]:
         else:
             out[role] = None
     return out
+
+
+_ID_HINTS = {
+    "aku", "saya", "kamu", "anda", "gue", "lo", "yang", "dan", "atau", "tidak", "gak", "nggak",
+    "bisa", "mau", "belajar", "jelaskan", "tolong", "apa", "bagaimana", "kenapa", "gimana",
+    "dengan", "untuk", "dari", "pada", "ini", "itu", "dong", "nih", "ya", "yuk", "coba",
+}
+_CASUAL_ID_HINTS = {"aku", "kamu", "gue", "lo", "gak", "nggak", "gimana", "dong", "nih", "aja", "banget", "sih"}
+
+
+def detect_language_and_tone_brief(messages: list[dict[str, Any]], tone_style: str = "auto") -> str:
+    """Zero-LLM-call deterministic language + register brief (~30 tokens) for interactive roles."""
+    user_texts: list[str] = []
+    for msg in messages[-6:]:
+        if msg.get("role") != "user":
+            continue
+        for part in msg.get("parts", []):
+            if part.get("type") == "text" and part.get("text"):
+                user_texts.append(str(part["text"]))
+    sample = " ".join(user_texts).lower()
+    words = [w.strip(".,!?;:\"'()[]{}") for w in sample.split()]
+    id_hits = sum(1 for w in words if w in _ID_HINTS)
+    casual_hits = sum(1 for w in words if w in _CASUAL_ID_HINTS)
+
+    lang = "Indonesian" if id_hits >= 2 else "match learner's latest message language"
+    style = tone_style if tone_style in ("auto", "casual", "neutral", "concise", "technical") else "auto"
+    if style == "auto":
+        if casual_hits >= 1:
+            reg = "warm, natural conversational (santai-jelas, avoid stiff academic phrasing)"
+        else:
+            reg = "clear, direct, approachable"
+    elif style == "casual":
+        reg = "warm, friendly, casual-clear with everyday analogies"
+    elif style == "concise":
+        reg = "ultra-concise, direct to the core idea, minimal filler"
+    elif style == "technical":
+        reg = "rigorous, precise technical terminology, skip basic hand-holding"
+    else:
+        reg = "clear, balanced, neutral"
+
+    return f"[LANGUAGE & TONE] Language: {lang}. Style: {reg}."

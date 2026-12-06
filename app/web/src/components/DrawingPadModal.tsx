@@ -85,7 +85,7 @@ export function DrawingPadModal({ open, onClose }: DrawingPadModalProps) {
   };
 
   return (
-    <NativeDialog open={open} onClose={onClose} ariaLabel="Drawing Pad" className="w-[min(860px,94vw)]">
+    <NativeDialog open={open} onClose={onClose} ariaLabel="Scratchpad (Local Sketch)" className="w-[min(860px,94vw)]">
       <div className="flex flex-col bg-surface-2">
         <div className="flex items-center justify-between border-b border-border-hairline px-4 py-3">
           <div className="flex items-center gap-2">
