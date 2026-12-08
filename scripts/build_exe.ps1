@@ -1,10 +1,14 @@
 <#
 .SYNOPSIS
-    Build LearnHarness (v0.7.0 Local AGY Rebuild) menjadi 1 file standalone LearnHarness.exe.
+    Build LearnHarness (v0.7.0 Local AGY Rebuild) ke dist\LearnHarness (--onedir default) atau standalone LearnHarness.exe (-OneFile).
 .EXAMPLE
     Set-ExecutionPolicy -Scope Process Bypass
     .\build_exe.ps1
 #>
+
+param(
+    [switch]$OneFile
+)
 
 $ErrorActionPreference = "Stop"
 $RepoRoot = Split-Path -Parent (Split-Path -Parent $MyInvocation.MyCommand.Path)
@@ -75,24 +79,33 @@ $VenvPip = Join-Path $RepoRoot "app\.venv\Scripts\pip.exe"
 Write-Host "`n[4/5] Menjalankan unit test cepat sebelum build .exe..." -ForegroundColor Cyan
 & $VenvPy -m unittest discover -s app/tests -v
 
-Write-Host "`n[5/5] Membungkus menjadi 1 file LearnHarness.exe (tanpa jendela konsol)..." -ForegroundColor Cyan
+$ModeFlag = if ($OneFile) { "--onefile" } else { "--onedir" }
+Write-Host "`n[5/5] Membungkus aplikasi LearnHarness ($ModeFlag)..." -ForegroundColor Cyan
 $PyInstaller = Join-Path $RepoRoot "app\.venv\Scripts\pyinstaller.exe"
+
+$WebDistPath = Join-Path $RepoRoot "app\web\dist"
+$RuntimeAgentsPath = Join-Path $RepoRoot "app\runtime_agents"
 
 & $PyInstaller `
     --noconfirm `
     --clean `
-    --onefile `
+    $ModeFlag `
     --windowed `
     --specpath "build" `
     --name "LearnHarness" `
-    --paths "app" `
-    --add-data "app\web\dist;web/dist" `
+    --paths (Join-Path $RepoRoot "app") `
+    --add-data "${WebDistPath};web/dist" `
+    --add-data "${RuntimeAgentsPath};runtime_agents" `
     --collect-all "webview" `
     --hidden-import "pypdf" `
     --hidden-import "clr" `
-    "app\main.py"
+    (Join-Path $RepoRoot "app\main.py")
 
-$ExePath = Join-Path $RepoRoot "dist\LearnHarness.exe"
+$ExePath = if ($OneFile) {
+    Join-Path $RepoRoot "dist\LearnHarness.exe"
+} else {
+    Join-Path $RepoRoot "dist\LearnHarness\LearnHarness.exe"
+}
 if (Test-Path $ExePath) {
     $SizeMB = [math]::Round((Get-Item $ExePath).Length / 1MB, 1)
     Write-Host "`nSUKSES! File siap dijalankan: $ExePath ($SizeMB MB)" -ForegroundColor Green

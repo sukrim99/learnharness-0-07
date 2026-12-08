@@ -1,7 +1,7 @@
 # Audit Pemakaian Token & Pipeline AI — LearnHarness (`app/`)
 
 - **Tanggal:** 2026-12-06
-- **Status:** Living Audit / Pra-Implementasi (masih dalam tahap analisa mendalam)
+- **Status:** Terimplementasi & Terverifikasi (`T1`–`T10` aktif; benchmark live Wave 1 memangkas input baseline `~21,5K -> 2,9K` token (`-86%`) via `app/runtime_agents/` terisolasi; benchmark live Wave 2 worker `T2` memangkas latensi Turn 2 `6.53s -> 3.77s` (`-42%`) dengan `825` `cache_read_tokens`)
 - **Relasi:** [ux-and-adaptive-tone-audit.md](ux-and-adaptive-tone-audit.md)
 - **Ruang Lingkup:** `app/engine/`, `app/core/`, `app/server/`, `app/ui/`, `app/web/`, dan data sesi di `app/data/`
 
@@ -24,7 +24,7 @@ Dari pemeriksaan langsung berkas sesi nyata di `app/data/chats/` dan `app/data/g
 
 ### A. P0 — Sumber Boros Token Terbesar
 
-#### [ ] `T1` — Overhead Sistem `agy` CLI (~20K–21K input/call) & Bocornya `cwd` Repo
+#### [x] `T1` — Overhead Sistem `agy` CLI (~20K–21K input/call) & Bocornya `cwd` Repo
 - **Lokasi:** [agy_client.py](file:///d:/CODE-REPO/learn-harnes-0-07/app/engine/agy_client.py#L208-L233), [orchestrator.py](file:///d:/CODE-REPO/learn-harnes-0-07/app/engine/orchestrator.py#L428), [orchestrator.py](file:///d:/CODE-REPO/learn-harnes-0-07/app/engine/orchestrator.py#L726), [orchestrator.py](file:///d:/CODE-REPO/learn-harnes-0-07/app/engine/orchestrator.py#L744)
 - **Akar Masalah:**
   - `agy_client.run_prompt_stream()` mengeksekusi binary `agy` penuh (agent coding lengkap) via `--output-format stream-json --disable-slash-commands --print=...`.
@@ -33,13 +33,13 @@ Dari pemeriksaan langsung berkas sesi nyata di `app/data/chats/` dan `app/data/g
 - **Dampak:** Setiap pemanggilan baru membayar overhead dasar ~20K–21K input token dan berisiko tercampur instruksi workspace LearnHarness.
 - **Arah Perbaikan:** Arahkan `cwd` ke direktori kosong terisolasi ketika `repo_path` kosong dan pada seluruh job non-repo (`Extractor`, `Auditor`, `Practice`, `Side`), serta gabungkan dengan persistent session (`T2`) dan evaluasi opsi `--agent` minimal pada Deep-Dive Queue.
 
-#### [ ] `T2` — Spawn Proses `agy --print=...` Baru di Setiap Turn (Tidak Persistent)
+#### [x] `T2` — Spawn Proses `agy --print=...` Baru di Setiap Turn (Tidak Persistent)
 - **Lokasi:** [agy_client.py](file:///d:/CODE-REPO/learn-harnes-0-07/app/engine/agy_client.py#L185-L233)
 - **Akar Masalah:** Setiap turn selalu memulai proses OS baru dengan flag `--print=` dan `--conversation`, alih-alih mempertahankan sesi hangat menggunakan protokol streaming dua arah (`--input-format stream-json --output-format stream-json`).
 - **Dampak:** Terjadi cold-start CLI dan inisialisasi MCP berulang di setiap turn; peluang pemanfaatan `cache_read_tokens` pada sesi aktif tidak optimal dan latensi antar-turn tinggi.
 - **Arah Perbaikan:** Implementasikan pool worker persistent per `chat_id` aktif memakai `agy --input-format stream-json --output-format stream-json` dengan idle timeout dan fallback aman ke `--conversation` jika worker mati/terputus.
 
-#### [ ] `T3` — Model & Thinking Effort Default Terlalu Berat untuk Semua Fase + Prober Tidak Dibatasi
+#### [x] `T3` — Model & Thinking Effort Default Terlalu Berat untuk Semua Fase + Prober Tidak Dibatasi
 - **Lokasi:** [settings.py](file:///d:/CODE-REPO/learn-harnes-0-07/app/core/settings.py#L42-L46), [orchestrator.py](file:///d:/CODE-REPO/learn-harnes-0-07/app/engine/orchestrator.py#L175-L182), [orchestrator.py](file:///d:/CODE-REPO/learn-harnes-0-07/app/engine/orchestrator.py#L360-L366), [prompts.py](file:///d:/CODE-REPO/learn-harnes-0-07/app/core/prompts.py#L9-L32)
 - **Akar Masalah:**
   - `DEFAULT_AGY_SLOTS["strong"]` memakai `gemini-4-neon-high` dengan `thinkingLevel: "high"`.
@@ -53,7 +53,7 @@ Dari pemeriksaan langsung berkas sesi nyata di `app/data/chats/` dan `app/data/g
 
 ### B. P1 — Duplikasi Konteks & Panggilan Tersembunyi
 
-#### [ ] `T4` — `can_use_delta` Jatuh ke Full Prompt + Transkrip 9K Char di `conv_id` yang Sama
+#### [x] `T4` — `can_use_delta` Jatuh ke Full Prompt + Transkrip 9K Char di `conv_id` yang Sama
 - **Lokasi:** [orchestrator.py](file:///d:/CODE-REPO/learn-harnes-0-07/app/engine/orchestrator.py#L383-L421), [orchestrator.py](file:///d:/CODE-REPO/learn-harnes-0-07/app/engine/orchestrator.py#L487-L504)
 - **Akar Masalah:**
   - Syarat `can_use_delta` mewajibkan `hop == 0 and last_phase == phase and bool(latest_delta_input)`.
@@ -62,7 +62,7 @@ Dari pemeriksaan langsung berkas sesi nyata di `app/data/chats/` dan `app/data/g
 - **Dampak:** Duplikasi konteks riwayat percakapan di dalam conversation yang sudah stateful, serta hingga 3 panggilan LLM berurutan dalam satu turn user.
 - **Arah Perbaikan:** Selama `conv_id` aktif: pada transisi fase kirim delta instruksi fase baru + plan ringkas (tanpa `TRANSCRIPT SO FAR`); pada `hop >= 1` kirim hanya hasil `CODEGRAPH EXPLORATION RESULT`; gabungkan seluruh hasil `codegraph_explore` dalam satu turn (tidak saling menimpa) dan batasi hop lebih ketat.
 
-#### [ ] `T5` — Background Extraction (2 Call Stateless/Chunk) + Side/Practice Stateless
+#### [x] `T5` — Background Extraction (2 Call Stateless/Chunk) + Side/Practice Stateless
 - **Lokasi:** [orchestrator.py](file:///d:/CODE-REPO/learn-harnes-0-07/app/engine/orchestrator.py#L562), [orchestrator.py](file:///d:/CODE-REPO/learn-harnes-0-07/app/engine/orchestrator.py#L571-L583), [orchestrator.py](file:///d:/CODE-REPO/learn-harnes-0-07/app/engine/orchestrator.py#L706-L749), [orchestrator.py](file:///d:/CODE-REPO/learn-harnes-0-07/app/engine/orchestrator.py#L777-L955)
 - **Akar Masalah:**
   - Di akhir tiap turn (`run_chat_turn`), `_maybe_trigger_extraction()` otomatis memicu ekstraksi ke Knowledge Graph saat batch teks melewati `extractionChunkTokens` (`4096`).
@@ -75,13 +75,13 @@ Dari pemeriksaan langsung berkas sesi nyata di `app/data/chats/` dan `app/data/g
 
 ### C. P1/P2 — Compaction Mati & Akuntansi Meteran Token
 
-#### [ ] `T6` — Auto-Compaction (`150.000` Token) Belum Diimplementasikan
+#### [x] `T6` — Auto-Compaction (`150.000` Token) Belum Diimplementasikan
 - **Lokasi:** [settings.py](file:///d:/CODE-REPO/learn-harnes-0-07/app/core/settings.py#L69), [SessionWorkspace.tsx](file:///d:/CODE-REPO/learn-harnes-0-07/app/web/src/components/SessionWorkspace.tsx#L628-L630), [orchestrator.py](file:///d:/CODE-REPO/learn-harnes-0-07/app/engine/orchestrator.py)
 - **Akar Masalah:** `compaction.thresholdTokens` (default `150_000`, floor `32_000`) ada di schema settings dan ditampilkan di UI sebagai pembagi meteran token, tetapi tidak ada logika compaction di `LearningOrchestrator`.
 - **Dampak:** Sesi panjang tidak pernah diringkas atau di-reset `agyConversationId`-nya; context window terus membengkak tanpa batas.
 - **Arah Perbaikan:** Tambahkan mekanisme auto-compaction saat context size melewati `compaction.thresholdTokens` (ringkas histori + pertahankan `planTree` dan beberapa pesan terakhir, lalu mulai `agyConversationId` baru).
 
-#### [ ] `T7` — Akuntansi Token Mencampur Total Kumulatif vs Context Window & Mengabaikan Cache/Thinking/Background
+#### [x] `T7` — Akuntansi Token Mencampur Total Kumulatif vs Context Window & Mengabaikan Cache/Thinking/Background
 - **Lokasi:** [agy_client.py](file:///d:/CODE-REPO/learn-harnes-0-07/app/engine/agy_client.py#L312-L322), [orchestrator.py](file:///d:/CODE-REPO/learn-harnes-0-07/app/engine/orchestrator.py#L463-L465), [SessionWorkspace.tsx](file:///d:/CODE-REPO/learn-harnes-0-07/app/web/src/components/SessionWorkspace.tsx#L192-L193), [session_view.py](file:///d:/CODE-REPO/learn-harnes-0-07/app/ui/session_view.py#L729-L733)
 - **Akar Masalah:**
   - `orchestrator.py` melakukan `+=` terhadap `res.usage.get("input_tokens")` dan `output_tokens` di setiap turn.
@@ -94,19 +94,19 @@ Dari pemeriksaan langsung berkas sesi nyata di `app/data/chats/` dan `app/data/g
 
 ### D. Bug Konfigurasi & Pipeline Terkait
 
-#### [ ] `T8` — Override `prompts` & `plugins` Hilang Saat Save/Resolve Settings
+#### [x] `T8` — Override `prompts` & `plugins` Hilang Saat Save/Resolve Settings
 - **Lokasi:** [settings.py](file:///d:/CODE-REPO/learn-harnes-0-07/app/core/settings.py#L160-L170), [settings.py](file:///d:/CODE-REPO/learn-harnes-0-07/app/core/settings.py#L189-L194), [settings.py](file:///d:/CODE-REPO/learn-harnes-0-07/app/core/settings.py#L296-L328)
 - **Akar Masalah:** Sanitasi `plugins` dan `prompts` diletakkan di dalam `_sanitize_role_override()` (yang hanya dipanggil untuk `models[slot]`), bukan di top-level `sanitize_user_settings()`. Selain itu `resolve_settings()` hanya menggabungkan `("general", "dictation", "graph", "compaction")`, `models`, `agent`, dan `appearance` — sehingga `prompts` dan `plugins` tidak ikut ter-merge dengan benar.
 - **Dampak:** User tidak bisa menyimpan atau memakai prompt yang lebih ringkas via Settings, dan konfigurasi plugin tidak ter-resolve konsisten.
 - **Arah Perbaikan:** Pindahkan sanitasi `prompts` dan `plugins` ke level root `sanitize_user_settings()` dan tambahkan merge logic-nya di `resolve_settings()`.
 
-#### [ ] `T9` — Extractor & Auditor Mengabaikan Prompt Override User
+#### [x] `T9` — Extractor & Auditor Mengabaikan Prompt Override User
 - **Lokasi:** [orchestrator.py](file:///d:/CODE-REPO/learn-harnes-0-07/app/engine/orchestrator.py#L721-L744)
 - **Akar Masalah:** `_extract_text_into_graph()` memakai konstanta hardcoded `EXTRACTOR_SYSTEM` dan `AUDITOR_SYSTEM`, tidak membaca `resolve_prompts(cfg.get("prompts"))`.
 - **Dampak:** Kustomisasi prompt untuk `extractor` dan `auditor` tidak pernah berlaku.
 - **Arah Perbaikan:** Gunakan `resolve_prompts(cfg.get("prompts"))` pada `_extract_text_into_graph()`.
 
-#### [ ] `T10` — Salah Nama Method Saat Import File PDF / Notes
+#### [x] `T10` — Salah Nama Method Saat Import File PDF / Notes
 - **Lokasi:** [api.py](file:///d:/CODE-REPO/learn-harnes-0-07/app/server/api.py#L888)
 - **Akar Masalah:** Endpoint `/api/notes/extract-file` memanggil `orch.start_notes_import(...)`, padahal method yang tersedia di `LearningOrchestrator` adalah `import_text_into_graph(...)`.
 - **Dampak:** Import file notes/PDF ke Knowledge Graph gagal dengan `AttributeError` saat `importToGraph=True`.

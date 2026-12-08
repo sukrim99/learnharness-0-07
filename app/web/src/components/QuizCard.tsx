@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { Check, ChevronDown, ChevronRight, HelpCircle, Send, X } from "lucide-react";
+import { Check, ChevronDown, ChevronRight, HelpCircle, Loader2, Send, X } from "lucide-react";
 import {
   gradeQuiz,
   normalizeOptions,
@@ -14,6 +14,7 @@ interface QuizCardProps {
   isQuiz: boolean;
   startCollapsed: boolean;
   keyboardActive: boolean;
+  awaitingResponse?: boolean;
   onSubmit: (toolCallId: string, verdict: QuizVerdict | AskQuestionVerdict) => Promise<void>;
 }
 
@@ -22,6 +23,7 @@ export function QuizCard({
   isQuiz,
   startCollapsed,
   keyboardActive,
+  awaitingResponse = false,
   onSubmit,
 }: QuizCardProps) {
   const input = part.input ?? {};
@@ -138,7 +140,7 @@ export function QuizCard({
     shuffledOptions.find((o) => o.value === v)?.label ?? v;
 
   return (
-    <div className="my-4 rounded-lg border border-border-hairline bg-surface-2 p-4">
+    <div className="my-4 rounded-lg border border-border-hairline bg-surface-2 p-5">
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2">
@@ -157,7 +159,7 @@ export function QuizCard({
               </span>
             ) : null}
           </div>
-          <div className="mt-1.5 text-[14.5px] font-medium text-fg">
+          <div className="mt-1.5 text-[15.5px] leading-[1.55] font-medium text-fg">
             <InlineMathMarkdown content={question} />
           </div>
         </div>
@@ -235,7 +237,7 @@ export function QuizCard({
                   {idx < 9 ? idx + 1 : "•"}
                 </span>
                 <div className="min-w-0 flex-1">
-                  <div className="text-[13.5px] leading-snug">
+                  <div className="text-[14px] leading-[1.55]">
                     <InlineMathMarkdown content={opt.label} />
                   </div>
                   {opt.description ? (
@@ -321,7 +323,11 @@ export function QuizCard({
                 onClick={handleSubmit}
                 className="inline-flex h-8 items-center gap-1.5 rounded-md bg-fg px-3.5 text-[12.5px] font-semibold text-surface-1 transition-colors hover:bg-white disabled:cursor-not-allowed disabled:opacity-45"
               >
-                <Send className="h-3.5 w-3.5" strokeWidth={2} aria-hidden="true" />
+                {submitting ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" strokeWidth={2} aria-hidden="true" />
+                ) : (
+                  <Send className="h-3.5 w-3.5" strokeWidth={2} aria-hidden="true" />
+                )}
                 <span>{submitting ? "Submitting…" : "Submit Answer"}</span>
               </button>
             </div>
@@ -356,11 +362,22 @@ export function QuizCard({
           ) : null}
 
           {explanation ? (
-            <div className="rounded-md border border-border-hairline bg-surface-1 px-3 py-2.5 text-[13px]">
+            <div className="rounded-md border border-border-hairline bg-surface-1 px-3 py-2.5 text-[14px] leading-[1.6]">
               <div className="mb-1 font-mono text-[10.5px] font-medium text-fg-muted">
                 EXPLANATION
               </div>
               <InlineMathMarkdown content={explanation} />
+            </div>
+          ) : null}
+
+          {awaitingResponse ? (
+            <div
+              role="status"
+              aria-live="polite"
+              className="flex items-center gap-2 rounded-md border border-amber/30 bg-amber/10 px-3 py-2 text-[12.5px] text-fg"
+            >
+              <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-amber" strokeWidth={2} aria-hidden="true" />
+              <span>Processing your answer &amp; generating follow-up…</span>
             </div>
           ) : null}
         </div>

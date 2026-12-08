@@ -96,7 +96,9 @@ Agar iterasi berikutnya tetap fokus dan tidak terjebak *over-engineering* atau r
 
 * **Rekomendasi:** Tetapkan `app/ui/` berstatus **frozen / deprecated** (hanya dipertahankan sebagai emergency fallback bila WebView2 bermasalah) dan hentikan kewajiban *feature parity* di Tkinter. Pertimbangkan penghapusan penuh setelah distribusi WebView2 stabil.
 
-### \[ \] `S2` — Duplikasi Logika Domain antara Python (`app/core/`) dan TypeScript (`domain.ts`)
+### [x] `S2` — Duplikasi Logika Domain antara Python (`app/core/`) dan TypeScript (`domain.ts`)
+
+* **Implementasi Wave 4:** [api.py](file:///d:/CODE-REPO/learn-harnes-0-07/app/server/api.py) kini menyertakan `derivedPhase`, `derivedPlanStatuses`, dan `derivedPlanOrder` dari Python SSOT pada respons chat/bootstrap serta menjalankan `grade_quiz` di server saat `/api/chats/{id}/answer` dipanggil; `PlanTreeSvg.tsx` dan `SessionWorkspace.tsx` memprioritaskan state dari server (`domain.ts` menjadi fallback lokal).
 
 * **Lokasi:** `app/web/src/lib/domain.ts` (451 baris) vs `app/core/` (`phases.py`, `plan_tree.py`, `question_core.py`, `settings.py`)
 
@@ -182,7 +184,9 @@ Agar iterasi berikutnya tetap fokus dan tidak terjebak *over-engineering* atau r
 
 ## 5. Audit UI & Keterawatan Frontend (`UI1`–`UI2`)
 
-### \[ \] `UI1` — 3 Komponen React Monolit Berisiko Memicu Re-render Luas
+### [x] `UI1` — 3 Komponen React Monolit Berisiko Memicu Re-render Luas
+
+* **Implementasi Wave 4:** Logika state & SSE diekstrak ke [useLearnHarnessApp.ts](file:///d:/CODE-REPO/learn-harnes-0-07/app/web/src/hooks/useLearnHarnessApp.ts), tab pengaturan dipecah ke `app/web/src/components/settings/*.tsx`, panel inspektor dipisah ke [GraphInspectorPanel.tsx](file:///d:/CODE-REPO/learn-harnes-0-07/app/web/src/components/graph/GraphInspectorPanel.tsx) (`React.memo`), dan `PlanTreeSvg` / `ProseMarkdown` dibungkus `React.memo`.
 
 * **Lokasi:** `app/web/src/components/GraphWorkspace.tsx` (1.383 baris), `app/web/src/components/SettingsModal.tsx` (1.017 baris), `app/web/src/App.tsx` (690 baris dengan **28 `useState`**)
 

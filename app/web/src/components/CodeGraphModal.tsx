@@ -139,30 +139,35 @@ export function CodeGraphModal({
     >
       <div className="flex h-full flex-col">
         {/* Header */}
-        <div className="flex items-center justify-between border-b border-border-hairline px-5 py-3.5">
-          <div className="flex items-center gap-2.5">
-            <Code2 className="h-4.5 w-4.5 text-amber" strokeWidth={1.75} aria-hidden="true" />
-            <h1 id="cg-dialog-title" className="text-[15px] font-semibold text-fg">
-              CodeGraph Explorer
-            </h1>
-            {status ? (
-              <span
-                className={cn(
-                  "rounded-full border px-2 py-0.5 text-[11px] font-medium",
-                  status.indexed
-                    ? "border-success/40 bg-success/10 text-success"
-                    : "border-amber/40 bg-amber/10 text-amber"
-                )}
-              >
-                {status.indexed ? "CodeGraph Indexed" : "Read-only fallback scan"}
-              </span>
-            ) : null}
+        <div className="flex items-start justify-between gap-3 border-b border-border-hairline px-5 py-3.5">
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-2.5">
+              <Code2 className="h-4.5 w-4.5 shrink-0 text-amber" strokeWidth={1.75} aria-hidden="true" />
+              <h1 id="cg-dialog-title" className="text-[15px] font-semibold text-fg">
+                CodeGraph Explorer
+              </h1>
+              {status ? (
+                <span
+                  className={cn(
+                    "rounded-full border px-2 py-0.5 text-[11px] font-medium",
+                    status.indexed
+                      ? "border-success/40 bg-success/10 text-success"
+                      : "border-amber/40 bg-amber/10 text-amber"
+                  )}
+                >
+                  {status.indexed ? "CodeGraph Indexed" : "Read-only fallback scan"}
+                </span>
+              ) : null}
+            </div>
+            <p className="mt-1 text-[12px] text-fg-muted">
+              Inspect local repository symbols, call paths, and source lines to teach from real code or extract concepts into your Knowledge Graph.
+            </p>
           </div>
           <button
             type="button"
             onClick={onClose}
             aria-label="Close CodeGraph Explorer"
-            className="inline-flex h-7 w-7 items-center justify-center rounded-md text-fg-muted transition-colors hover:bg-surface-3 hover:text-fg"
+            className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-fg-muted transition-colors hover:bg-surface-3 hover:text-fg"
           >
             <X className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
           </button>

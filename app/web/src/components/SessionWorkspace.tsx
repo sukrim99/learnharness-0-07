@@ -23,16 +23,21 @@ import {
   X,
 } from "lucide-react";
 import {
-  THINKING_LEVELS,
+  availableEffortsForModel,
   formatTokensExact,
   phaseAt3,
+  resolveEffortModelChange,
+  resolveModelEffortChange,
 } from "../lib/domain";
 import { cn } from "../lib/utils";
 import type {
+  AdaptivePreset,
   AgyModel,
   AskQuestionVerdict,
   ChatSession,
+  LearnerProfile,
   MessagePart,
+  MicroFeedbackType,
   Phase,
   QuizVerdict,
   ThinkingLevel,
@@ -51,6 +56,7 @@ interface SessionWorkspaceProps {
   models: AgyModel[];
   compactionThreshold: number;
   sessionNameSerif: boolean;
+  transcriptWidth?: "narrow" | "standard" | "wide";
   attachedRepoPath: string;
   codegraphContext: string;
   onDetachRepo: () => void;
@@ -65,12 +71,34 @@ interface SessionWorkspaceProps {
   onOpenCodeGraph: () => void;
   onOpenDrawingPad?: () => void;
   onSendSideQuestion?: (question: string, citedText?: string) => Promise<void>;
+  learnerProfile?: LearnerProfile | null;
+  onPatchLearnerProfile?: (payload: {
+    chatId?: string;
+    preset?: AdaptivePreset;
+    microFeedback?: MicroFeedbackType;
+  }) => Promise<void>;
 }
 
 const PHASES: Array<{ id: Phase; label: string }> = [
   { id: "probe", label: "Probe" },
   { id: "plan", label: "Plan" },
   { id: "teach", label: "Teach" },
+];
+
+const TONE_PRESETS: Array<{ id: AdaptivePreset; label: string }> = [
+  { id: "auto", label: "Auto" },
+  { id: "casual", label: "Lebih santai" },
+  { id: "formal", label: "Lebih formal" },
+  { id: "concise", label: "Lebih ringkas" },
+  { id: "slow", label: "Lebih pelan" },
+  { id: "technical", label: "Lebih teknis" },
+];
+
+const MICRO_FEEDBACK_CHIPS: Array<{ id: MicroFeedbackType; label: string }> = [
+  { id: "just_right", label: "Pas" },
+  { id: "too_complex", label: "Terlalu rumit" },
+  { id: "too_long", label: "Kepanjangan" },
+  { id: "faster", label: "Lebih cepat" },
 ];
 
 function CodeGraphToolDisclosure({ part }: { part: MessagePart }) {
@@ -140,6 +168,7 @@ export function SessionWorkspace({
   models,
   compactionThreshold,
   sessionNameSerif,
+  transcriptWidth = "standard",
   attachedRepoPath,
   codegraphContext,
   onDetachRepo,
@@ -154,6 +183,8 @@ export function SessionWorkspace({
   onOpenCodeGraph,
   onOpenDrawingPad,
   onSendSideQuestion,
+  learnerProfile,
+  onPatchLearnerProfile,
 }: SessionWorkspaceProps) {
   const [planOpen, setPlanOpen] = useState(true);
   const [sideOpen, setSideOpen] = useState(false);
@@ -165,10 +196,33 @@ export function SessionWorkspace({
   const [composerText, setComposerText] = useState("");
   const [sending, setSending] = useState(false);
   const [extracting, setExtracting] = useState(false);
+  const [toneOpen, setToneOpen] = useState(false);
+  const [toneBusy, setToneBusy] = useState(false);
 
   const streamEndRef = useRef<HTMLDivElement>(null);
   const composerRef = useRef<HTMLTextAreaElement>(null);
   const titleInputRef = useRef<HTMLInputElement>(null);
+  const tonePopoverRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!toneOpen) return;
+    const handlePointerDown = (e: MouseEvent) => {
+      if (tonePopoverRef.current && !tonePopoverRef.current.contains(e.target as Node)) {
+        setToneOpen(false);
+      }
+    };
+    const handleKeyDown = (e: globalThis.KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setToneOpen(false);
+      }
+    };
+    document.addEventListener("mousedown", handlePointerDown);
+    document.addEventListener("keydown", handleKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", handlePointerDown);
+      document.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [toneOpen]);
 
   useEffect(() => {
     setTitleDraft(chat.title);
@@ -184,13 +238,41 @@ export function SessionWorkspace({
 
   useEffect(() => {
     streamEndRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
-  }, [chat.messages.length, streamingText]);
+  }, [chat.messages.length, streamingText, isRunning]);
 
-  const currentPhase = useMemo(() => phaseAt3(chat.messages), [chat.messages]);
+  const currentPhase = useMemo(
+    () => chat.derivedPhase ?? phaseAt3(chat.messages),
+    [chat.derivedPhase, chat.messages]
+  );
   const phaseIdx = PHASES.findIndex((p) => p.id === currentPhase);
+
+  const latestAssistantMsgId = useMemo(() => {
+    for (let i = chat.messages.length - 1; i >= 0; i--) {
+      if (chat.messages[i]?.role === "assistant") {
+        return chat.messages[i].id;
+      }
+    }
+    return null;
+  }, [chat.messages]);
 
   const activeModelId = chat.settings?.model?.id || models[0]?.id || "gemini-4-neon-high";
   const activeEffort: ThinkingLevel = chat.settings?.thinkingLevel || "medium";
+  const availableEfforts = useMemo(
+    () => availableEffortsForModel(activeModelId, models),
+    [activeModelId, models]
+  );
+  const displayedEffort =
+    availableEfforts.length === 0
+      ? "auto"
+      : availableEfforts.includes(activeEffort)
+        ? activeEffort
+        : availableEfforts[0];
+  const widthClass =
+    transcriptWidth === "narrow"
+      ? "max-w-[60ch]"
+      : transcriptWidth === "wide"
+        ? "max-w-[78ch]"
+        : "max-w-[68ch]";
   const effectiveRepo = attachedRepoPath || chat.repoPath || "";
 
   const totalTokens =
@@ -208,6 +290,23 @@ export function SessionWorkspace({
         if (
           (p.type === "tool-quiz" || p.type === "tool-ask_user_question") &&
           p.state !== "output-available" &&
+          p.toolCallId
+        ) {
+          return p.toolCallId;
+        }
+      }
+    }
+    return null;
+  }, [chat.messages]);
+
+  const latestAnsweredToolId = useMemo(() => {
+    for (let i = chat.messages.length - 1; i >= 0; i--) {
+      const parts = chat.messages[i]?.parts ?? [];
+      for (let j = parts.length - 1; j >= 0; j--) {
+        const p = parts[j];
+        if (
+          (p.type === "tool-quiz" || p.type === "tool-ask_user_question") &&
+          p.state === "output-available" &&
           p.toolCallId
         ) {
           return p.toolCallId;
@@ -428,9 +527,9 @@ export function SessionWorkspace({
           </div>
         </header>
 
-        {/* Centered 68ch Editorial Reading Stream */}
-        <div className="min-h-0 flex-1 overflow-y-auto px-5 py-6">
-          <div className="mx-auto w-full max-w-[68ch] space-y-6 pb-8">
+        {/* Centered Editorial Reading Stream */}
+        <div className="min-h-0 flex-1 overflow-y-auto px-6 py-7">
+          <div className={cn("mx-auto w-full space-y-7 pb-8", widthClass)}>
             {chat.messages.length === 0 && !isRunning ? (
               <div className="rounded-lg border border-border-hairline bg-surface-2 p-5 text-[13.5px] text-fg-muted">
                 Start the conversation below. The Prober will bracket what you already know before building a lesson plan.
@@ -516,12 +615,56 @@ export function SessionWorkspace({
                           isQuiz={isQuiz}
                           startCollapsed={collapseDefault}
                           keyboardActive={part.toolCallId === latestPendingToolId}
+                          awaitingResponse={
+                            isRunning && !streamingText && part.toolCallId === latestAnsweredToolId
+                          }
                           onSubmit={onSubmitAnswer}
                         />
                       );
                     }
                     return null;
                   })}
+                  {!isRunning &&
+                  currentPhase === "teach" &&
+                  onPatchLearnerProfile &&
+                  msg.id === latestAssistantMsgId ? (
+                    <div
+                      className="flex flex-wrap items-center gap-1.5 pt-1"
+                      role="group"
+                      aria-label="Response pace and clarity feedback"
+                    >
+                      {MICRO_FEEDBACK_CHIPS.map((chip) => {
+                        const active = chat.learnerState?.lastMicroFeedback === chip.id;
+                        return (
+                          <button
+                            key={chip.id}
+                            type="button"
+                            disabled={toneBusy}
+                            aria-pressed={active}
+                            onClick={async () => {
+                              setToneBusy(true);
+                              try {
+                                await onPatchLearnerProfile({
+                                  chatId: chat.id,
+                                  microFeedback: chip.id,
+                                });
+                              } finally {
+                                setToneBusy(false);
+                              }
+                            }}
+                            className={cn(
+                              "inline-flex h-6 items-center rounded-full border px-2.5 text-[11px] font-medium transition-colors disabled:opacity-45",
+                              active
+                                ? "border-amber/50 bg-amber/15 text-fg"
+                                : "border-border-hairline bg-transparent text-fg-muted hover:border-border-strong hover:bg-surface-2 hover:text-fg"
+                            )}
+                          >
+                            {chip.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  ) : null}
                 </article>
               );
             })}
@@ -535,17 +678,21 @@ export function SessionWorkspace({
                     <span>
                       {streamingToolActive
                         ? "Preparing interactive quiz / roadmap…"
-                        : turnStage === "probing"
-                          ? "Probing understanding…"
-                          : turnStage === "codegraph"
-                            ? "Exploring CodeGraph…"
-                            : turnStage === "planning"
-                              ? "Building lesson plan…"
-                              : turnStage === "compacting"
-                                ? "Compacting session context…"
-                                : turnStage === "teaching"
-                                  ? "Teaching & streaming…"
-                                  : "Thinking and streaming…"}
+                        : turnStage === "evaluating"
+                          ? "Evaluating your answer & generating response…"
+                          : turnStage === "thinking"
+                            ? "Sending & generating response…"
+                            : turnStage === "probing"
+                              ? "Probing understanding…"
+                              : turnStage === "codegraph"
+                                ? "Exploring CodeGraph…"
+                                : turnStage === "planning"
+                                  ? "Building lesson plan…"
+                                  : turnStage === "compacting"
+                                    ? "Compacting session context…"
+                                    : turnStage === "teaching"
+                                      ? "Teaching & streaming…"
+                                      : "Thinking and streaming…"}
                     </span>
                   </span>
                   <button
@@ -557,7 +704,15 @@ export function SessionWorkspace({
                     <span>Stop</span>
                   </button>
                 </div>
-                {streamingText ? <ProseMarkdown content={streamingText} /> : null}
+                {streamingText ? (
+                  <ProseMarkdown content={streamingText} />
+                ) : (
+                  <div className="space-y-2.5 pt-1" aria-hidden="true">
+                    <div className="lh-skeleton h-3.5 w-11/12 rounded" />
+                    <div className="lh-skeleton h-3.5 w-4/5 rounded" />
+                    <div className="lh-skeleton h-3.5 w-3/5 rounded" />
+                  </div>
+                )}
               </div>
             ) : null}
 
@@ -600,8 +755,8 @@ export function SessionWorkspace({
         </div>
 
         {/* Sticky Bottom Composer */}
-        <div className="shrink-0 border-t border-border-hairline bg-surface-1 px-5 py-3">
-          <div className="mx-auto w-full max-w-[68ch]">
+        <div className="shrink-0 border-t border-border-hairline bg-surface-1 px-6 py-3">
+          <div className={cn("mx-auto w-full", widthClass)}>
             <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-[11.5px]">
               <div className="flex items-center gap-2">
                 <label className="visually-hidden" htmlFor="session-model-select">
@@ -610,7 +765,11 @@ export function SessionWorkspace({
                 <select
                   id="session-model-select"
                   value={activeModelId}
-                  onChange={(e) => void onUpdateChatSettings(e.target.value, activeEffort)}
+                  onChange={(e) => {
+                    const nextModelId = e.target.value;
+                    const nextEffort = resolveModelEffortChange(nextModelId, activeEffort);
+                    void onUpdateChatSettings(nextModelId, nextEffort);
+                  }}
                   className="h-6 rounded border border-border-hairline bg-surface-0 px-1.5 font-mono text-[11px] text-fg focus:border-border-strong focus:outline-none"
                 >
                   {models.map((m) => (
@@ -626,18 +785,111 @@ export function SessionWorkspace({
                 </label>
                 <select
                   id="session-effort-select"
-                  value={activeEffort}
-                  onChange={(e) =>
-                    void onUpdateChatSettings(activeModelId, e.target.value as ThinkingLevel)
+                  disabled={availableEfforts.length === 0}
+                  value={displayedEffort}
+                  title={
+                    availableEfforts.length === 0
+                      ? "This model manages reasoning effort automatically"
+                      : "Select reasoning effort"
                   }
-                  className="h-6 rounded border border-border-hairline bg-surface-0 px-1.5 font-mono text-[11px] text-fg focus:border-border-strong focus:outline-none"
+                  onChange={(e) => {
+                    const resolved = resolveEffortModelChange(
+                      activeModelId,
+                      e.target.value as ThinkingLevel,
+                      models
+                    );
+                    void onUpdateChatSettings(resolved.modelId, resolved.effort);
+                  }}
+                  className="h-6 rounded border border-border-hairline bg-surface-0 px-1.5 font-mono text-[11px] text-fg focus:border-border-strong focus:outline-none disabled:cursor-not-allowed disabled:opacity-45"
                 >
-                  {THINKING_LEVELS.map((lvl) => (
-                    <option key={lvl} value={lvl}>
-                      {lvl}
-                    </option>
-                  ))}
+                  {availableEfforts.length === 0 ? (
+                    <option value="auto">Auto</option>
+                  ) : (
+                    availableEfforts.map((lvl) => (
+                      <option key={lvl} value={lvl}>
+                        {lvl}
+                      </option>
+                    ))
+                  )}
                 </select>
+
+                {onPatchLearnerProfile ? (
+                  <div ref={tonePopoverRef} className="relative">
+                    <button
+                      type="button"
+                      disabled={toneBusy}
+                      aria-expanded={toneOpen}
+                      aria-haspopup="true"
+                      onClick={() => setToneOpen((v) => !v)}
+                      className={cn(
+                        "inline-flex h-6 items-center gap-1 rounded border px-2 font-mono text-[11px] transition-colors disabled:opacity-45",
+                        toneOpen
+                          ? "border-amber/50 bg-amber/15 text-fg"
+                          : "border-border-hairline bg-surface-0 text-fg-muted hover:border-border-strong hover:text-fg"
+                      )}
+                      title={
+                        learnerProfile?.autoAdapt === false
+                          ? "Adaptive tone (auto-adapt paused)"
+                          : "Adaptive tone presets"
+                      }
+                    >
+                      <span>{chat.learnerState?.detectedLabel || "Auto · Balanced"}</span>
+                      <ChevronDown className="h-3 w-3 opacity-70" strokeWidth={1.75} aria-hidden="true" />
+                    </button>
+
+                    {toneOpen ? (
+                      <div
+                        role="dialog"
+                        aria-label="Adaptive tone presets"
+                        className="absolute bottom-full left-0 z-30 mb-1.5 w-48 rounded-lg border border-border-strong bg-surface-2 p-1.5 shadow-lg"
+                      >
+                        <div className="px-2 py-1 text-[10.5px] font-medium text-fg-muted">
+                          {learnerProfile?.autoAdapt === false
+                            ? "Tone Preset (Auto-adapt off)"
+                            : "Tone Preset"}
+                        </div>
+                        <div className="space-y-0.5">
+                          {TONE_PRESETS.map((preset) => {
+                            const activePreset =
+                              (chat.learnerState?.sessionOverrides?.preset as string | undefined) ??
+                              (learnerProfile?.explicitOverrides?.preset as string | undefined);
+                            const isActive = activePreset === preset.id;
+                            return (
+                              <button
+                                key={preset.id}
+                                type="button"
+                                disabled={toneBusy}
+                                onClick={async () => {
+                                  setToneBusy(true);
+                                  try {
+                                    await onPatchLearnerProfile({
+                                      chatId: chat.id,
+                                      preset: preset.id,
+                                    });
+                                    setToneOpen(false);
+                                  } finally {
+                                    setToneBusy(false);
+                                  }
+                                }}
+                                className={cn(
+                                  "flex w-full items-center justify-between rounded px-2 py-1.5 text-left text-[12px] transition-colors",
+                                  isActive
+                                    ? "bg-amber/15 font-medium text-fg"
+                                    : "text-fg-muted hover:bg-surface-3 hover:text-fg"
+                                )}
+                              >
+                                <span>{preset.label}</span>
+                                {isActive ? (
+                                  <Check className="h-3 w-3 text-amber" strokeWidth={2.25} aria-hidden="true" />
+                                ) : null}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    ) : null}
+                  </div>
+                ) : null}
 
                 {codegraphContext ? (
                   <span className="rounded border border-success/35 bg-success/10 px-1.5 py-0.5 font-mono text-[10.5px] text-success">
@@ -699,6 +951,8 @@ export function SessionWorkspace({
         <PlanTreeSvg
           tree={chat.planTree}
           messages={chat.messages}
+          statusesOverride={chat.derivedPlanStatuses}
+          orderOverride={chat.derivedPlanOrder}
           onSelectNode={(nodeId, title) => {
             setComposerText((prev) =>
               prev.trim()

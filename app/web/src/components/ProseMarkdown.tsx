@@ -1,4 +1,4 @@
-import { useState, type ComponentPropsWithoutRef } from "react";
+import { memo, useState, type ComponentPropsWithoutRef } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import remarkMath from "remark-math";
@@ -70,7 +70,7 @@ interface ProseMarkdownProps {
   className?: string;
 }
 
-export function ProseMarkdown({ content, className }: ProseMarkdownProps) {
+export const ProseMarkdown = memo(function ProseMarkdown({ content, className }: ProseMarkdownProps) {
   return (
     <div className={cn("lh-prose", className)}>
       <ReactMarkdown
@@ -85,11 +85,11 @@ export function ProseMarkdown({ content, className }: ProseMarkdownProps) {
       </ReactMarkdown>
     </div>
   );
-}
+});
 
 export function InlineMathMarkdown({ content, className }: ProseMarkdownProps) {
   return (
-    <div className={cn("lh-prose text-[14px] leading-relaxed", className)}>
+    <div className={cn("lh-prose text-[0.94em] leading-[1.6]", className)}>
       <ReactMarkdown
         remarkPlugins={[remarkGfm, remarkMath]}
         rehypePlugins={[rehypeKatex]}

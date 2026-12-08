@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { memo, useMemo, useState } from "react";
 import { Check, GitBranch } from "lucide-react";
 import { derivePlanStatuses, topologicalOrder } from "../lib/domain";
 import { cn } from "../lib/utils";
@@ -7,6 +7,8 @@ import type { ChatMessage, PlanNodeStatus, PlanTree } from "../types/api";
 interface PlanTreeSvgProps {
   tree: PlanTree | undefined;
   messages: ChatMessage[];
+  statusesOverride?: Record<string, PlanNodeStatus>;
+  orderOverride?: string[];
   onSelectNode: (nodeId: string, title: string) => void;
 }
 
@@ -18,16 +20,28 @@ interface PositionedNode {
   status: PlanNodeStatus;
 }
 
-export function PlanTreeSvg({ tree, messages, onSelectNode }: PlanTreeSvgProps) {
+export const PlanTreeSvg = memo(function PlanTreeSvg({
+  tree,
+  messages,
+  statusesOverride,
+  orderOverride,
+  onSelectNode,
+}: PlanTreeSvgProps) {
   const [hovered, setHovered] = useState<PositionedNode | null>(null);
 
-  const statuses = useMemo(() => derivePlanStatuses(tree, messages), [tree, messages]);
+  const statuses = useMemo(
+    () =>
+      statusesOverride && Object.keys(statusesOverride).length > 0
+        ? statusesOverride
+        : derivePlanStatuses(tree, messages),
+    [statusesOverride, tree, messages]
+  );
 
   const layout = useMemo(() => {
     if (!tree || !tree.nodes || tree.nodes.length === 0) {
       return { nodes: [] as PositionedNode[], edges: [] as Array<{ from: PositionedNode; to: PositionedNode }>, width: 280, height: 120 };
     }
-    const order = topologicalOrder(tree);
+    const order = orderOverride && orderOverride.length > 0 ? orderOverride : topologicalOrder(tree);
     const titleMap = new Map(tree.nodes.map((n) => [n.id, n.title]));
     const preds = new Map<string, string[]>();
     for (const id of order) preds.set(id, []);
@@ -298,7 +312,7 @@ export function PlanTreeSvg({ tree, messages, onSelectNode }: PlanTreeSvgProps) 
       </div>
     </aside>
   );
-}
+});
 
 export function PlanStatusPill({ status }: { status: PlanNodeStatus }) {
   return (

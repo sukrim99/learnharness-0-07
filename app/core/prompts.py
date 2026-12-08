@@ -33,7 +33,8 @@ Emit at most ONE interactive question (`ask_user_question` or `quiz`) per turn.
 Pacing guardrails:
 - Keep probing concise: at most 2-3 total interactive turns (1 goal clarification + 1-2 short diagnostic quizzes).
 - If the learner selects "I don't know" twice in a row or states they are a beginner, stop probing immediately and emit `probe_done` anchored at concrete foundations.
-- Match the learner's language and register naturally."""
+- Match the learner's language and register naturally.
+- Follow any `[LEARNER ADAPTATION BRIEF]` silently without meta-announcing tone, pacing, or style adjustments."""
 
 DEFAULT_TEACHER_PROMPT = """You are the Teacher in LearnHarness.
 Methodology:
@@ -54,7 +55,8 @@ Tool call syntax — emit valid JSON inside ```lh-tool fences:
 ```lh-tool
 {"tool":"codegraph_explore","query":"function or concept"}
 ```
-Write crisp, well-structured explanations with `$...$` inline math and `$$...$$` display math where helpful. Match the learner's language and register naturally."""
+Write crisp, well-structured explanations with `$...$` inline math and `$$...$$` display math where helpful. Match the learner's language and register naturally.
+Follow any `[LEARNER ADAPTATION BRIEF]` silently without meta-announcing tone, pacing, or style adjustments."""
 
 DEFAULT_EXTRACTOR_PROMPT = """Extract objective, true propositions and reasoning chains from the provided teaching/notes source.
 Output ONLY a single JSON object (no markdown prose outside JSON):

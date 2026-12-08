@@ -98,6 +98,52 @@ export interface ObsidianExportBundle {
   chainCount: number;
 }
 
+export type AdaptivePreset = "auto" | "casual" | "formal" | "concise" | "slow" | "technical" | "balanced";
+export type MicroFeedbackType = "just_right" | "too_complex" | "too_long" | "faster";
+
+export interface LearnerProfileDimensions {
+  language: string;
+  formality: number;
+  masteryLevel: number;
+  jargonDensity: number;
+  learningStyle: string;
+  pacing: string;
+  verbosity: string;
+  feedbackStyle: string;
+}
+
+export interface LearnerProfile {
+  version: number;
+  updatedAt: string;
+  autoAdapt: boolean;
+  dimensions: LearnerProfileDimensions;
+  confidenceScore: number;
+  sessionsObserved: number;
+  signalsCount: number;
+  explicitOverrides?: Record<string, unknown>;
+  weakNodeIds?: string[];
+  misconceptions?: Array<{ topic: string; note: string; updatedAt?: string }>;
+}
+
+export interface SessionLearnerState {
+  momentum: string;
+  dontKnowStreak: number;
+  correctStreak: number;
+  highConfWrongCount: number;
+  sideQuestionsCount: number;
+  abortCount: number;
+  lastMicroFeedback: string;
+  sessionOverrides?: Record<string, unknown>;
+  lastBriefFingerprint?: string;
+  detectedLabel: string;
+}
+
+export interface LearningToolsConfig {
+  docsLookup: boolean;
+  obsidianReadOnly: boolean;
+  obsidianVaultPath: string;
+}
+
 export interface ChatSession {
   id: string;
   title: string;
@@ -119,6 +165,10 @@ export interface ChatSession {
     backgroundTokens?: number;
   };
   planTree?: PlanTree;
+  learnerState?: SessionLearnerState;
+  derivedPhase?: Phase;
+  derivedPlanStatuses?: Record<string, PlanNodeStatus>;
+  derivedPlanOrder?: string[];
   messages: ChatMessage[];
 }
 
@@ -234,6 +284,7 @@ export interface UserSettings {
   agent: {
     graphTools?: { enabled?: boolean };
     codegraph: { enabled: boolean; defaultRepo: string };
+    learningTools?: LearningToolsConfig;
   };
   appearance: {
     mode?: string;
@@ -325,6 +376,7 @@ export interface BootstrapPayload {
   folders?: string[];
   flashcards?: FlashcardItem[];
   prompts?: PromptsPayload;
+  learnerProfile?: LearnerProfile;
 }
 
 export interface CodeGraphStatusResponse {

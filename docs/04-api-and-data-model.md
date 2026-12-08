@@ -21,7 +21,7 @@ Backend LearnHarness menjalankan server HTTP + *Server-Sent Events* (SSE) berbas
 | Method | Path | Fungsi & Payload Ringkas |
 |---|---|---|
 | `GET` | `/api/health` | Status kesehatan server (`ok`, `agyBinary`, `codegraphBinary`, `webDistReady`). |
-| `GET` | `/api/bootstrap` | Payload lengkap inisialisasi UI (`chats`, `practiceSets`, `graph`, `settings`, `renderSettings`, `models`, `usage`, `jobs`, `agyReady`, `runningChatIds`, `folders`, `flashcards`, `prompts`). |
+| `GET` | `/api/bootstrap` | Payload lengkap inisialisasi UI (`chats`, `practiceSets`, `graph`, `settings`, `renderSettings`, `models`, `usage`, `jobs`, `agyReady`, `runningChatIds`, `folders`, `flashcards`, `prompts`, `learnerProfile`). |
 | `GET` | `/api/events` | Stream **SSE (`text/event-stream`)** dengan heartbeat tiap `15` detik. |
 
 **Event SSE yang dipancarkan broker:**
@@ -35,18 +35,19 @@ Backend LearnHarness menjalankan server HTTP + *Server-Sent Events* (SSE) berbas
 - `flashcards_updated` — `{added}` / `{reviewed}` / `{deleted}`.
 - `jobs_changed` — `{jobs: [...]}` daftar background jobs terkini.
 - `agy_refreshed` — `{models, usage, ok}` hasil refresh `agy models` & `agy usage`.
+- `learner_profile_updated` — `{profile, chatId?}` saat profil adaptif lintas-sesi diperbarui atau di-reset.
 
 ### 2.2 Sesi Belajar (Chats & Side Thread)
 
 | Method | Path | Body / Query & Respons |
 |---|---|---|
-| `GET` | `/api/chats` | Mengembalikan `{"chats": [...]}`. |
+| `GET` | `/api/chats` | Mengembalikan `{"chats": [...]}` (masing-masing diperkaya `derivedPhase`, `derivedPlanStatuses`, `derivedPlanOrder`). |
 | `POST` | `/api/chats` | Membuat sesi baru dan langsung memulai turn pertama. Body: `{topic, modelId?, effort?, repoPath?, codegraphContext?, folder?}` -> `201 {"chat": ...}`. |
-| `GET` | `/api/chats/{chat_id}` | Detail sesi + status berjalan: `{"chat": ..., "isRunning": bool}`. |
+| `GET` | `/api/chats/{chat_id}` | Detail sesi + status berjalan: `{"chat": ..., "isRunning": bool}` (dengan `derivedPhase`, `derivedPlanStatuses`, `derivedPlanOrder`). |
 | `PATCH` | `/api/chats/{chat_id}` | Ubah metadata sesi (`title`, `folder`, `modelId`, `effort`, `repoPath`). |
 | `DELETE` | `/api/chats/{chat_id}` | Hapus sesi dan riwayat retry turn terkait. |
 | `POST` | `/api/chats/{chat_id}/messages` | Kirim pesan user baru (`{text, codegraphContext?}`). Mengembalikan `409 Conflict` jika turn sedang berjalan. |
-| `POST` | `/api/chats/{chat_id}/answer` | Kirim jawaban kuis / `ask_user_question` (`{toolCallId, verdict}`) lalu otomatis melanjutkan turn agent dengan ringkasan jawaban + `"YOUR THINKING"` + confidence. |
+| `POST` | `/api/chats/{chat_id}/answer` | Kirim jawaban kuis / `ask_user_question` (`{toolCallId, verdict}`). Backend menjalankan `grade_quiz` otoritatif untuk `tool-quiz` serta merekam sinyal ke `LearnerProfile`, lalu melanjutkan turn agent. |
 | `POST` | `/api/chats/{chat_id}/retry` | Mengulang turn terakhir yang tersimpan di sesi. |
 | `POST` | `/api/chats/{chat_id}/abort` | Membatalkan proses `agy` yang sedang berjalan pada sesi tersebut. |
 | `POST` | `/api/chats/{chat_id}/extract` | Memulai background job ekstraksi Knowledge Graph dari transkrip sesi -> `{"jobId": ...}`. |
@@ -90,6 +91,9 @@ Backend LearnHarness menjalankan server HTTP + *Server-Sent Events* (SSE) berbas
 | `GET` | `/api/prompts` | Mengambil `{defaults, overrides, resolved}` untuk peran `prober`, `teacher`, `extractor`, `auditor`, `side`. |
 | `PUT` | `/api/prompts` | Memperbarui override prompt (`{prompts: {role: string \| null}}`); nilai `null`/kosong menghapus override peran tersebut. |
 | `POST` | `/api/prompts/reset` | Mengosongkan seluruh custom prompt dan kembali ke `DEFAULT_PROMPTS`. |
+| `GET` | `/api/learner-profile` | Mengambil global Adaptive Learner Profile (`{"profile": ...}`). |
+| `PATCH` | `/api/learner-profile` | Memperbarui `autoAdapt`, `dimensions`, `preset` 1-klik, `microFeedback`, atau `explicitOverrides` (opsional `chatId` untuk state sesi) -> `{"profile": ..., "chat"?: ...}`. |
+| `POST` | `/api/learner-profile/reset` | Mengembalikan global Adaptive Learner Profile ke nilai default. |
 | `POST` | `/api/agy/refresh` | Menjalankan ulang probe `agy models` dan `agy usage`. |
 | `GET` | `/api/jobs` | Daftar seluruh job ekstraksi/impor/practice. |
 | `POST` | `/api/jobs/{job_id}/abort` | Membatalkan background job tertentu. |
@@ -145,5 +149,6 @@ Jika direktori `chats/` dan `graph/nodes.jsonl` sama-sama kosong saat inisialisa
 | `graph/sources.json` | JSON | Peta judul sumber belajar (`sourceId -> title`). |
 | `practice/<set_id>.json` | JSON | Set latihan terbuka, jawaban pengguna, dan feedback grading. |
 | `flashcards/cards.json` | JSON | Daftar kartu FSRS-6 beserta `stability`, `difficulty`, `reps`, `lapses`, `due`. |
-| `settings.json` | JSON | Konfigurasi user (`models`, `appearance`, `agent`, `prompts`, `compaction`). |
+| `settings.json` | JSON | Konfigurasi user (`models`, `appearance`, `agent` termasuk `learningTools`, `prompts`, `compaction`). |
 | `render-settings.json` | JSON | Parameter visual dan fisika Knowledge Graph. |
+| `learner-profile.json` | JSON | Profil pembelajar adaptif lintas-sesi (`dimensions`, `confidenceScore <= 0.92`, `weakNodeIds`, `misconceptions`). |

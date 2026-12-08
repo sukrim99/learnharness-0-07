@@ -7,7 +7,6 @@ from datetime import datetime, timezone
 import hashlib
 import json
 import os
-from pathlib import Path
 import threading
 import time
 from typing import Any, Callable
@@ -22,7 +21,21 @@ from core.layout import settle_layout
 from core.phases import phase_at3
 from core.plan_tree import PlanTreeError, create_tree
 from core.flashcards import build_cards_from_nodes
-from core.prompts import detect_language_and_tone_brief, resolve_prompts
+from core.learner_profile import (
+    apply_abort_signal,
+    apply_flashcard_review_signal,
+    apply_learner_signal_tool,
+    apply_micro_feedback,
+    apply_practice_grade_signal,
+    apply_quick_preset,
+    apply_quiz_verdict_signal,
+    apply_text_signal,
+    format_tone_badge_label,
+    patch_profile,
+    render_adaptation_brief,
+    sanitize_session_state,
+)
+from core.prompts import resolve_prompts
 from core.question_core import quiz_input_problems
 from engine import agy_client, codegraph_bridge
 from store.fs_store import AppStorage
@@ -172,6 +185,109 @@ class LearningOrchestrator:
         if ev:
             ev.set()
 
+    # ─── Adaptive Learner Profile Signals ─────────────────────────────────────
+
+    def record_quiz_verdict_signal(
+        self,
+        chat_id: str,
+        verdict: dict[str, Any],
+        tool_call_id: str = "",
+    ) -> dict[str, Any]:
+        """Update global and per-session learner profile from a quiz answer verdict."""
+        chat = self.storage.get_chat(chat_id)
+        profile = self.storage.get_learner_profile()
+        if not chat:
+            updated_profile, _ = apply_quiz_verdict_signal(profile, {}, verdict)
+            saved_profile = self.storage.save_learner_profile(updated_profile)
+            self._emit("learner_profile_updated", {"profile": saved_profile})
+            return saved_profile
+
+        session_state = sanitize_session_state(chat.get("learnerState"))
+        question = ""
+        node_id = ""
+        if tool_call_id:
+            for msg in chat.get("messages", []):
+                for part in msg.get("parts", []):
+                    if part.get("toolCallId") == tool_call_id:
+                        inp = part.get("input") or {}
+                        if isinstance(inp, dict):
+                            question = str(inp.get("question") or "")
+                            node_id = str(inp.get("nodeId") or "")
+                        break
+
+        updated_profile, updated_state = apply_quiz_verdict_signal(
+            profile, session_state, verdict, question=question, node_id=node_id
+        )
+        cfg = self.storage.get_resolved_settings()
+        tone_style = str((cfg.get("general") or {}).get("toneStyle") or "auto")
+        updated_state["detectedLabel"] = format_tone_badge_label(
+            updated_profile, updated_state, tone_style=tone_style
+        )
+        chat["learnerState"] = updated_state
+        chat["updatedAt"] = _now_iso()
+        self.storage.save_chat(chat)
+        saved_profile = self.storage.save_learner_profile(updated_profile)
+        self._emit("learner_profile_updated", {"profile": saved_profile, "chatId": chat_id})
+        return saved_profile
+
+    def record_flashcard_review_signal(
+        self,
+        rating: int,
+        source_node_id: str | None = None,
+    ) -> dict[str, Any]:
+        """Update global learner profile from a flashcard FSRS-6 review rating."""
+        profile = self.storage.get_learner_profile()
+        updated = apply_flashcard_review_signal(profile, rating, source_node_id=source_node_id)
+        saved = self.storage.save_learner_profile(updated)
+        self._emit("learner_profile_updated", {"profile": saved})
+        return saved
+
+    def update_learner_profile(
+        self,
+        patch: dict[str, Any],
+    ) -> tuple[dict[str, Any], dict[str, Any] | None]:
+        """Apply user-initiated profile edits, quick presets, or micro-feedback."""
+        data = patch if isinstance(patch, dict) else {}
+        raw_chat_id = data.get("chatId")
+        chat_id = raw_chat_id.strip() if isinstance(raw_chat_id, str) and raw_chat_id.strip() else None
+        chat = self.storage.get_chat(chat_id) if chat_id else None
+        if chat_id and chat is None:
+            raise KeyError("Session not found")
+
+        profile = self.storage.get_learner_profile()
+        session_state = sanitize_session_state(chat.get("learnerState")) if chat is not None else None
+
+        profile = patch_profile(profile, data)
+
+        preset = data.get("preset")
+        if isinstance(preset, str) and preset.strip():
+            profile, session_state = apply_quick_preset(profile, session_state, preset.strip())
+
+        micro_fb = data.get("microFeedback")
+        if isinstance(micro_fb, str) and micro_fb.strip():
+            if session_state is None:
+                session_state = sanitize_session_state(None)
+            profile, session_state = apply_micro_feedback(profile, session_state, micro_fb.strip())
+
+        cfg = self.storage.get_resolved_settings()
+        tone_style = str((cfg.get("general") or {}).get("toneStyle") or "auto")
+        saved_profile = self.storage.save_learner_profile(profile)
+
+        if chat is not None and session_state is not None:
+            session_state["detectedLabel"] = format_tone_badge_label(
+                saved_profile, session_state, tone_style=tone_style
+            )
+            chat["learnerState"] = session_state
+            chat["updatedAt"] = _now_iso()
+            self.storage.save_chat(chat)
+            self._emit("chat_updated", chat_id)
+
+        self._emit(
+            "learner_profile_updated",
+            {"profile": saved_profile, **({"chatId": chat_id} if chat is not None else {})},
+        )
+        return saved_profile, chat
+
     def _resolve_slot(self, slot: str) -> tuple[str, str]:
         cfg = self.storage.get_resolved_settings()
         slot_cfg = cfg.get("models", {}).get(slot, {})
@@ -180,6 +296,11 @@ class LearningOrchestrator:
         if effort == "off":
             effort = "minimal"
         return str(model_id), str(effort)
+
+    def _runtime_cwd(self, cfg: dict[str, Any] | None = None) -> str:
+        resolved = cfg if cfg is not None else self.storage.get_resolved_settings()
+        learning_tools = (resolved.get("agent") or {}).get("learningTools") or {}
+        return agy_client.isolated_empty_cwd(learning_tools=learning_tools)
 
     @staticmethod
     def _count_consecutive_dont_know(messages: list[dict[str, Any]]) -> int:
@@ -402,8 +523,16 @@ class LearningOrchestrator:
                         on_done(False, "Session not found.")
                     return
 
+                profile = self.storage.get_learner_profile()
+                session_state = sanitize_session_state(chat.get("learnerState"))
+                if not chat.get("learnerProfileCounted"):
+                    chat["learnerProfileCounted"] = True
+                    profile["sessionsObserved"] = int(profile.get("sessionsObserved", 0)) + 1
+
                 clean_user_text = user_text.strip() if user_text is not None else ""
                 if clean_user_text:
+                    profile, session_state = apply_text_signal(profile, session_state, clean_user_text)
+                    chat["learnerState"] = session_state
                     user_msg = {
                         "id": _new_id("m"),
                         "role": "user",
@@ -425,14 +554,13 @@ class LearningOrchestrator:
                 cg_cfg = (cfg.get("agent") or {}).get("codegraph") or {}
                 cg_enabled = bool(cg_cfg.get("enabled", True))
                 tone_style = str((cfg.get("general") or {}).get("toneStyle") or "auto")
-                tone_brief = detect_language_and_tone_brief(chat.get("messages", []), tone_style=tone_style)
 
                 repo_path = ""
                 if cg_enabled:
                     repo_path = str(chat.get("repoPath") or "").strip()
                     if not repo_path:
                         repo_path = str(cg_cfg.get("defaultRepo") or "").strip()
-                effective_cwd = repo_path if repo_path and Path(repo_path).is_dir() else agy_client.isolated_empty_cwd()
+                runtime_cwd = self._runtime_cwd(cfg)
 
                 # T6: Auto-compaction when contextTokens exceeds compaction.thresholdTokens
                 compaction_threshold = int((cfg.get("compaction") or {}).get("thresholdTokens", 150_000))
@@ -445,6 +573,7 @@ class LearningOrchestrator:
                     chat["agyConversationId"] = None
                     chat["compactionCount"] = int(chat.get("compactionCount", 0)) + 1
                     force_full_prompt = True
+                    agy_client.evict_worker(f"chat:{chat_id}")
 
                 assistant_parts: list[dict[str, Any]] = []
                 extra_cg = (codegraph_context or "") if cg_enabled else ""
@@ -490,10 +619,18 @@ class LearningOrchestrator:
                     last_phase = chat.get("agyLastPhase")
                     last_plan_ver = int(chat.get("agyLastPlanVersion", -1))
 
-                    # T4: Use delta prompt whenever conv_id is active (including phase transitions & hops)
+                    brief_text, brief_fp = render_adaptation_brief(
+                        profile,
+                        session_state,
+                        tone_style=tone_style,
+                        messages=virtual_messages,
+                    )
+
+                    # T4 + AT6: Use delta prompt whenever conv_id is active; inject brief only on transition/change
                     can_use_delta = bool(conv_id) and not force_full_prompt and (bool(latest_delta_input) or hop > 0)
                     if can_use_delta:
                         phase_changed = last_phase != phase
+                        brief_changed = brief_fp != session_state.get("lastBriefFingerprint")
                         full_prompt = self._build_delta_prompt(
                             phase=phase,
                             latest_input=latest_delta_input,
@@ -501,12 +638,12 @@ class LearningOrchestrator:
                             repo_path=repo_path,
                             extra_cg=extra_cg,
                             phase_sys_prompt=sys_prompt if phase_changed else None,
-                            tone_brief=tone_brief if (phase_changed or hop == 0) else None,
+                            tone_brief=brief_text if (phase_changed or brief_changed) else None,
                         )
                     else:
                         transcript = self._render_transcript_for_prompt(chat)
                         full_prompt = self._build_full_prompt(
-                            sys_prompt=f"{sys_prompt}\n\n{tone_brief}",
+                            sys_prompt=f"{sys_prompt}\n\n{brief_text}",
                             chat=chat,
                             phase=phase,
                             plan_json=plan_json,
@@ -515,25 +652,33 @@ class LearningOrchestrator:
                             transcript=transcript,
                             turn_input=turn_input if (turn_input and not clean_user_text) else None,
                         )
+                    session_state["lastBriefFingerprint"] = brief_fp
+                    session_state["detectedLabel"] = format_tone_badge_label(
+                        profile, session_state, tone_style=tone_style
+                    )
 
+                    agent_name = "lh-app-prober" if phase == "probe" else "lh-app-teacher"
                     res = agy_client.run_prompt_stream(
                         prompt=full_prompt,
                         model=model_id,
                         effort=effort,
                         conversation_id=conv_id,
-                        cwd=effective_cwd,
+                        cwd=runtime_cwd,
                         on_delta=on_delta,
                         cancel_event=cancel_ev,
+                        agent=agent_name,
+                        worker_key=f"chat:{chat_id}",
                     )
 
                     # One-time fallback if a persisted conversation ID became stale/unknown
                     if not res.ok and not res.aborted and conv_id and self._is_stale_conversation_error(res.error):
+                        agy_client.evict_worker(f"chat:{chat_id}")
                         conv_id = None
                         chat["agyConversationId"] = None
                         force_full_prompt = True
                         transcript = self._render_transcript_for_prompt(chat)
                         retry_prompt = self._build_full_prompt(
-                            sys_prompt=f"{sys_prompt}\n\n{tone_brief}",
+                            sys_prompt=f"{sys_prompt}\n\n{brief_text}",
                             chat=chat,
                             phase=phase,
                             plan_json=plan_json,
@@ -547,9 +692,11 @@ class LearningOrchestrator:
                             model=model_id,
                             effort=effort,
                             conversation_id=None,
-                            cwd=effective_cwd,
+                            cwd=runtime_cwd,
                             on_delta=on_delta,
                             cancel_event=cancel_ev,
+                            agent=agent_name,
+                            worker_key=f"chat:{chat_id}",
                         )
 
                     if res.conversation_id:
@@ -560,12 +707,23 @@ class LearningOrchestrator:
 
                     if not res.ok:
                         if res.aborted:
+                            profile, session_state = apply_abort_signal(profile, session_state)
+                            session_state["detectedLabel"] = format_tone_badge_label(
+                                profile, session_state, tone_style=tone_style
+                            )
+                            chat["learnerState"] = session_state
+                            saved_prof = self.storage.save_learner_profile(profile)
+                            self.storage.save_chat(chat)
+                            self._emit("learner_profile_updated", {"profile": saved_prof, "chatId": chat_id})
                             if on_done:
                                 on_done(False, "Aborted.")
                         else:
+                            chat["learnerState"] = session_state
+                            saved_prof = self.storage.save_learner_profile(profile)
+                            self.storage.save_chat(chat)
+                            self._emit("learner_profile_updated", {"profile": saved_prof, "chatId": chat_id})
                             if on_done:
                                 on_done(False, res.error or "Engine failed.")
-                        self.storage.save_chat(chat)
                         return
 
                     chat["agyLastPhase"] = phase
@@ -648,6 +806,8 @@ class LearningOrchestrator:
                                 "state": "input-available",
                                 "input": tc,
                             })
+                        elif tname == "learner_signal":
+                            profile, session_state = apply_learner_signal_tool(profile, session_state, tc)
 
                     if cg_snippets:
                         extra_cg = "\n\n---\n\n".join(cg_snippets)
@@ -657,6 +817,10 @@ class LearningOrchestrator:
                     if not need_hop:
                         break
 
+                session_state["detectedLabel"] = format_tone_badge_label(
+                    profile, session_state, tone_style=tone_style
+                )
+                chat["learnerState"] = session_state
                 if assistant_parts:
                     chat.setdefault("messages", []).append({
                         "id": _new_id("m"),
@@ -664,10 +828,12 @@ class LearningOrchestrator:
                         "createdAt": _now_hhmm(),
                         "parts": assistant_parts,
                     })
-                    chat["updatedAt"] = _now_iso()
-                    self.storage.save_chat(chat)
+                chat["updatedAt"] = _now_iso()
+                self.storage.save_chat(chat)
+                saved_profile = self.storage.save_learner_profile(profile)
 
                 self._emit("chat_updated", chat_id)
+                self._emit("learner_profile_updated", {"profile": saved_profile, "chatId": chat_id})
                 self._maybe_trigger_extraction(chat_id)
                 if on_done:
                     on_done(True, "")
@@ -823,7 +989,7 @@ class LearningOrchestrator:
         cfg = self.storage.get_resolved_settings()
         eff_prompts = resolve_prompts(cfg.get("prompts"))
         model_id, effort = self._resolve_slot("cheap")
-        empty_cwd = agy_client.isolated_empty_cwd()
+        runtime_cwd = self._runtime_cwd(cfg)
         existing_nodes = self.storage.get_nodes()
         same_source_nodes = [
             {"id": n["id"], "name": n["name"]}
@@ -837,7 +1003,13 @@ class LearningOrchestrator:
             f"SOURCE TEXT:\n{source_text}"
         )
         res1 = agy_client.run_prompt_stream(
-            ext_prompt, model=model_id, effort=effort, cwd=empty_cwd, cancel_event=cancel_event
+            ext_prompt,
+            model=model_id,
+            effort=effort,
+            cwd=runtime_cwd,
+            cancel_event=cancel_event,
+            agent="lh-app-kg-worker",
+            worker_key="bg:kg",
         )
         chat_for_bg = self.storage.get_chat(source_id)
         if chat_for_bg:
@@ -863,7 +1035,13 @@ class LearningOrchestrator:
                     f"NEW PROPOSITIONS:\n{json.dumps(findings['propositions'], ensure_ascii=False)}"
                 )
                 res2 = agy_client.run_prompt_stream(
-                    aud_prompt, model=model_id, effort=effort, cwd=empty_cwd, cancel_event=cancel_event
+                    aud_prompt,
+                    model=model_id,
+                    effort=effort,
+                    cwd=runtime_cwd,
+                    cancel_event=cancel_event,
+                    agent="lh-app-kg-worker",
+                    worker_key="bg:kg",
                 )
                 if chat_for_bg:
                     self._record_usage(chat_for_bg, res2.usage, is_background=True)
@@ -915,17 +1093,32 @@ class LearningOrchestrator:
 
         def _run() -> None:
             try:
+                cfg = self.storage.get_resolved_settings()
+                tone_style = str((cfg.get("general") or {}).get("toneStyle") or "auto")
+                brief_text, _ = render_adaptation_brief(
+                    self.storage.get_learner_profile(), None, tone_style=tone_style
+                )
                 model_id, effort = self._resolve_slot("strong")
                 prop_summary = json.dumps(
                     [{"name": p["name"], "statement": p["statement"]} for p in propositions[:12]],
                     ensure_ascii=False,
                 )
                 prompt = (
+                    f"{brief_text}\n\n"
                     "Create 3 open-ended reasoning practice problems testing deep understanding of these propositions.\n"
                     "Return ONLY JSON: {\"problems\": [{\"id\": \"q1\", \"prompt\": \"...\", \"hint\": \"...\"}]}\n\n"
                     f"PROPOSITIONS:\n{prop_summary}"
                 )
-                res = agy_client.run_prompt_stream(prompt, model=model_id, effort=effort, cwd=agy_client.isolated_empty_cwd(), cancel_event=job.cancel_event)
+                runtime_cwd = self._runtime_cwd(cfg)
+                res = agy_client.run_prompt_stream(
+                    prompt,
+                    model=model_id,
+                    effort=effort,
+                    cwd=runtime_cwd,
+                    cancel_event=job.cancel_event,
+                    agent="lh-app-coach",
+                    worker_key="bg:coach",
+                )
                 if not res.ok:
                     raise RuntimeError(res.error or "Practice generator failed")
                 parsed = self._extract_json_obj(res.response)
@@ -1009,26 +1202,49 @@ class LearningOrchestrator:
                     on_done(None, "Problem not found.")
                     return
 
+                cfg = self.storage.get_resolved_settings()
+                tone_style = str((cfg.get("general") or {}).get("toneStyle") or "auto")
+                brief_text, _ = render_adaptation_brief(
+                    self.storage.get_learner_profile(), None, tone_style=tone_style
+                )
                 model_id, effort = self._resolve_slot("cheap")
                 prompt = (
+                    f"{brief_text}\n\n"
                     "Grade the learner's reasoning answer (strengthening feedback, 0 to 10).\n"
                     "Return ONLY JSON: {\"score\": 8, \"maxScore\": 10, \"justification\": \"...\", \"modelSolution\": \"...\"}\n\n"
                     f"PROBLEM:\n{target['prompt']}\n\nLEARNER ANSWER:\n{answer_text}"
                 )
+                runtime_cwd = self._runtime_cwd(cfg)
                 res = agy_client.run_prompt_stream(
-                    prompt, model=model_id, effort=effort, cwd=agy_client.isolated_empty_cwd(), cancel_event=job.cancel_event
+                    prompt,
+                    model=model_id,
+                    effort=effort,
+                    cwd=runtime_cwd,
+                    cancel_event=job.cancel_event,
+                    agent="lh-app-coach",
+                    worker_key="bg:coach",
                 )
                 if not res.ok:
                     raise RuntimeError(res.error or "Grading failed")
                 grade = self._extract_json_obj(res.response)
+                score_val = int(grade.get("score", 0))
+                max_score_val = int(grade.get("maxScore", 10))
                 target["answer"] = answer_text
                 target["grade"] = {
-                    "score": int(grade.get("score", 0)),
-                    "maxScore": int(grade.get("maxScore", 10)),
+                    "score": score_val,
+                    "maxScore": max_score_val,
                     "justification": str(grade.get("justification", "")),
                     "modelSolution": str(grade.get("modelSolution", "")),
                 }
                 self.storage.save_practice_set(pset)
+                updated_profile = apply_practice_grade_signal(
+                    self.storage.get_learner_profile(),
+                    score_val,
+                    max_score_val,
+                    topic=str(pset.get("title", "")),
+                )
+                saved_profile = self.storage.save_learner_profile(updated_profile)
+                self._emit("learner_profile_updated", {"profile": saved_profile})
                 job.status = "done"
                 job.detail = f"Graded {target['grade']['score']}/{target['grade']['maxScore']}"
                 on_done(pset, "")
@@ -1062,29 +1278,45 @@ class LearningOrchestrator:
         eff_prompts = resolve_prompts(cfg.get("prompts"))
         model_id, effort = self._resolve_slot("cheap")
         tone_style = str((cfg.get("general") or {}).get("toneStyle") or "auto")
-        tone_brief = detect_language_and_tone_brief(chat.get("messages", []), tone_style=tone_style)
+
+        profile = self.storage.get_learner_profile()
+        session_state = sanitize_session_state(chat.get("learnerState"))
+        profile, session_state = apply_text_signal(profile, session_state, clean_q, is_side_chat=True)
+        brief_text, brief_fp = render_adaptation_brief(
+            profile, session_state, tone_style=tone_style, messages=chat.get("messages", [])
+        )
         side_conv_id = chat.get("agySideConversationId")
 
         parts: list[str] = []
         if not side_conv_id:
             parts.append(eff_prompts["side"])
-            parts.append(tone_brief)
+            parts.append(brief_text)
             parts.append(f"MAIN SESSION TITLE: {chat.get('title', '')}")
             transcript_tail = self._render_transcript_for_prompt(chat, max_chars=2400)
             if transcript_tail:
                 parts.append("RECENT MAIN CONTEXT:\n" + transcript_tail)
+        elif brief_fp != session_state.get("lastBriefFingerprint"):
+            parts.append(brief_text)
+        session_state["lastBriefFingerprint"] = brief_fp
+        session_state["detectedLabel"] = format_tone_badge_label(
+            profile, session_state, tone_style=tone_style
+        )
+
         if cited_text.strip():
             parts.append("CITED EXCERPT:\n> " + cited_text.strip()[:1800])
         parts.append("SIDE QUESTION:\n" + clean_q)
         prompt = "\n\n".join(parts)
 
+        runtime_cwd = self._runtime_cwd(cfg)
         res = agy_client.run_prompt_stream(
             prompt=prompt,
             model=model_id,
             effort=effort,
             conversation_id=side_conv_id,
-            cwd=agy_client.isolated_empty_cwd(),
+            cwd=runtime_cwd,
             timeout_seconds=90,
+            agent="lh-app-coach",
+            worker_key=f"side:{chat_id}",
         )
         if res.conversation_id:
             chat["agySideConversationId"] = res.conversation_id
@@ -1099,9 +1331,12 @@ class LearningOrchestrator:
             "ok": bool(res.ok),
         }
         chat.setdefault("sideThreads", []).append(entry)
+        chat["learnerState"] = session_state
         chat["updatedAt"] = _now_iso()
         self.storage.save_chat(chat)
+        saved_profile = self.storage.save_learner_profile(profile)
         self._emit("chat_updated", chat_id)
+        self._emit("learner_profile_updated", {"profile": saved_profile, "chatId": chat_id})
         return entry
 
     def generate_flashcards_from_graph(self, limit: int = 12) -> list[dict[str, Any]]:

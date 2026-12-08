@@ -178,20 +178,23 @@ export function Sidebar({
             <button
               type="button"
               onClick={onSelectFlashcards}
+              aria-label={
+                dueFlashcardsCount > 0 ? `Flashcards (${dueFlashcardsCount} due)` : "Flashcards"
+              }
+              title={
+                dueFlashcardsCount > 0 ? `Flashcards (${dueFlashcardsCount} due)` : "Flashcards"
+              }
               className={cn(
-                "flex h-8 w-full items-center justify-between rounded-md px-2.5 text-[12.5px] font-medium transition-colors",
+                "relative inline-flex h-8 w-8 items-center justify-center rounded-md transition-colors",
                 workspace === "flashcards"
                   ? "border border-border-hairline bg-surface-3 text-fg"
-                  : "text-fg-muted hover:bg-surface-2 hover:text-fg"
+                  : "text-fg-muted hover:bg-surface-3 hover:text-fg"
               )}
             >
-              <span className="flex items-center gap-2">
-                <Layers className="h-3.5 w-3.5" strokeWidth={1.75} />
-                Flashcards
-              </span>
+              <Layers className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
               {dueFlashcardsCount > 0 && (
-                <span className="rounded-sm bg-amber/20 px-1.5 py-0.5 font-mono text-[10px] tabular-nums text-amber">
-                  {dueFlashcardsCount}
+                <span className="absolute -top-0.5 -right-0.5 flex h-[14px] min-w-[14px] items-center justify-center rounded-full bg-amber px-0.5 font-mono text-[9px] font-bold leading-none text-surface-0 tabular-nums">
+                  {dueFlashcardsCount > 99 ? "99+" : dueFlashcardsCount}
                 </span>
               )}
             </button>
@@ -200,10 +203,11 @@ export function Sidebar({
             <button
               type="button"
               onClick={onOpenDrawingPad}
-              className="flex h-8 w-full items-center gap-2 rounded-md px-2.5 text-[12.5px] font-medium text-fg-muted transition-colors hover:bg-surface-2 hover:text-fg"
+              aria-label="Drawing Pad"
+              title="Drawing Pad"
+              className="inline-flex h-8 w-8 items-center justify-center rounded-md text-fg-muted transition-colors hover:bg-surface-3 hover:text-fg"
             >
-              <PenTool className="h-3.5 w-3.5" strokeWidth={1.75} />
-              Drawing Pad
+              <PenTool className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
             </button>
           )}
           <button
@@ -356,6 +360,41 @@ export function Sidebar({
             <span>Code</span>
           </button>
         </nav>
+
+        {(onSelectFlashcards || onOpenDrawingPad) && (
+          <div className="grid grid-cols-2 gap-1">
+            {onSelectFlashcards && (
+              <button
+                type="button"
+                onClick={onSelectFlashcards}
+                className={cn(
+                  "inline-flex h-7 items-center justify-center gap-1.5 rounded-md px-2 text-[12px] font-medium transition-colors",
+                  workspace === "flashcards"
+                    ? "border border-border-hairline bg-surface-3 text-fg"
+                    : "text-fg-muted hover:bg-surface-2 hover:text-fg"
+                )}
+              >
+                <Layers className="h-3.5 w-3.5 shrink-0" strokeWidth={1.75} aria-hidden="true" />
+                <span>Flashcards</span>
+                {dueFlashcardsCount > 0 && (
+                  <span className="rounded-sm bg-amber/20 px-1 py-0.5 font-mono text-[10px] leading-none text-amber tabular-nums">
+                    {dueFlashcardsCount}
+                  </span>
+                )}
+              </button>
+            )}
+            {onOpenDrawingPad && (
+              <button
+                type="button"
+                onClick={onOpenDrawingPad}
+                className="inline-flex h-7 items-center justify-center gap-1.5 rounded-md px-2 text-[12px] font-medium text-fg-muted transition-colors hover:bg-surface-2 hover:text-fg"
+              >
+                <PenTool className="h-3.5 w-3.5 shrink-0" strokeWidth={1.75} aria-hidden="true" />
+                <span>Drawing Pad</span>
+              </button>
+            )}
+          </div>
+        )}
       </div>
 
       {/* Instant Search + Segmented Filter */}

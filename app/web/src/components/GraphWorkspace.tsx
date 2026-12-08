@@ -8,12 +8,9 @@ import {
   type KeyboardEvent,
 } from "react";
 import {
-  ArrowRight,
   Code2,
   FileUp,
-  FlaskConical,
   Maximize2,
-  MessageSquarePlus,
   Minus,
   Plus,
   RefreshCw,
@@ -24,8 +21,10 @@ import {
 } from "lucide-react";
 import {
   CLUSTER_PALETTE,
-  THINKING_LEVELS,
+  availableEffortsForModel,
   clusterColorForIndex,
+  resolveEffortModelChange,
+  resolveModelEffortChange,
 } from "../lib/domain";
 import { cn } from "../lib/utils";
 import type {
@@ -38,8 +37,7 @@ import type {
   ThinkingLevel,
 } from "../types/api";
 import { ChainsTable } from "./ChainsTable";
-import { InlineConfirmDelete } from "./InlineConfirmDelete";
-import { InlineMathMarkdown } from "./ProseMarkdown";
+import { GraphInspectorPanel } from "./graph/GraphInspectorPanel";
 
 interface GraphWorkspaceProps {
   view: GraphView;
@@ -141,11 +139,19 @@ export function GraphWorkspace({
 
   useEffect(() => {
     setModelId(defaultModelId);
-  }, [defaultModelId]);
+    setEffort(resolveModelEffortChange(defaultModelId, defaultEffort));
+  }, [defaultModelId, defaultEffort]);
 
-  useEffect(() => {
-    setEffort(defaultEffort);
-  }, [defaultEffort]);
+  const availableEfforts = useMemo(
+    () => availableEffortsForModel(modelId, models),
+    [modelId, models]
+  );
+  const displayedEffort =
+    availableEfforts.length === 0
+      ? "auto"
+      : availableEfforts.includes(effort)
+        ? effort
+        : availableEfforts[0];
 
   // Sync positions from backend without snapping while user drags
   useEffect(() => {
@@ -1115,7 +1121,11 @@ export function GraphWorkspace({
                   <select
                     id="graph-model-select"
                     value={modelId}
-                    onChange={(e) => setModelId(e.target.value)}
+                    onChange={(e) => {
+                      const nextModelId = e.target.value;
+                      setModelId(nextModelId);
+                      setEffort((cur) => resolveModelEffortChange(nextModelId, cur));
+                    }}
                     className="h-6 rounded border border-border-hairline bg-surface-0 px-1.5 font-mono text-[11px] text-fg focus:border-border-strong focus:outline-none"
                   >
                     {models.map((m) => (
@@ -1131,15 +1141,33 @@ export function GraphWorkspace({
                   </label>
                   <select
                     id="graph-effort-select"
-                    value={effort}
-                    onChange={(e) => setEffort(e.target.value as ThinkingLevel)}
-                    className="h-6 rounded border border-border-hairline bg-surface-0 px-1.5 font-mono text-[11px] text-fg focus:border-border-strong focus:outline-none"
+                    disabled={availableEfforts.length === 0}
+                    value={displayedEffort}
+                    title={
+                      availableEfforts.length === 0
+                        ? "This model manages reasoning effort automatically"
+                        : "Select reasoning effort"
+                    }
+                    onChange={(e) => {
+                      const resolved = resolveEffortModelChange(
+                        modelId,
+                        e.target.value as ThinkingLevel,
+                        models
+                      );
+                      setModelId(resolved.modelId);
+                      setEffort(resolved.effort);
+                    }}
+                    className="h-6 rounded border border-border-hairline bg-surface-0 px-1.5 font-mono text-[11px] text-fg focus:border-border-strong focus:outline-none disabled:cursor-not-allowed disabled:opacity-45"
                   >
-                    {THINKING_LEVELS.map((lvl) => (
-                      <option key={lvl} value={lvl}>
-                        {lvl}
-                      </option>
-                    ))}
+                    {availableEfforts.length === 0 ? (
+                      <option value="auto">Auto</option>
+                    ) : (
+                      availableEfforts.map((lvl) => (
+                        <option key={lvl} value={lvl}>
+                          {lvl}
+                        </option>
+                      ))
+                    )}
                   </select>
                 </div>
               ) : null}
@@ -1181,202 +1209,20 @@ export function GraphWorkspace({
 
       {/* Slide-In Node Inspector Drawer (360px) */}
       {selectedProposition ? (
-        <aside
-          aria-label="Node inspector"
-          className="absolute top-0 right-0 bottom-0 z-30 flex w-[360px] flex-col border-l border-border-hairline bg-surface-2 shadow-[0_12px_32px_rgba(0,0,0,0.55)]"
-        >
-          <div className="flex items-start justify-between gap-3 border-b border-border-hairline px-4 py-3.5">
-            <div className="min-w-0">
-              <h2 className="text-[15px] font-semibold leading-snug text-fg">
-                {selectedProposition.name}
-              </h2>
-              <div className="mt-1 flex flex-wrap items-center gap-1.5">
-                <span className="rounded bg-surface-0 px-1.5 py-0.5 font-mono text-[10.5px] text-fg-muted">
-                  {selectedProposition.id}
-                </span>
-                {selectedCluster ? (
-                  <span
-                    className="inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-[11px] font-medium text-fg"
-                    style={{
-                      backgroundColor: `rgba(${clusterColorForIndex(selectedCluster.colorIdx).rgb.join(",")}, 0.14)`,
-                      border: `1px solid rgba(${clusterColorForIndex(selectedCluster.colorIdx).rgb.join(",")}, 0.35)`,
-                    }}
-                  >
-                    <span
-                      className="h-1.5 w-1.5 rounded-full"
-                      style={{ backgroundColor: clusterColorForIndex(selectedCluster.colorIdx).hex }}
-                    />
-                    <span className="max-w-[160px] truncate">{selectedCluster.label}</span>
-                  </span>
-                ) : null}
-              </div>
-            </div>
-
-            <button
-              type="button"
-              onClick={() => setSelectedNodeId(null)}
-              aria-label="Close node inspector"
-              className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-fg-muted transition-colors hover:bg-surface-3 hover:text-fg"
-            >
-              <X className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
-            </button>
-          </div>
-
-          <div className="min-h-0 flex-1 overflow-y-auto">
-            {/* Statement */}
-            <div className="border-b border-border-hairline px-4 py-3.5">
-              <div className="mb-1.5 font-mono text-[11px] font-medium text-fg-muted">
-                STATEMENT
-              </div>
-              <InlineMathMarkdown content={selectedProposition.statement} />
-              {selectedProposition.aliases && selectedProposition.aliases.length > 0 ? (
-                <div className="mt-2.5 flex flex-wrap gap-1.5">
-                  {selectedProposition.aliases.map((al) => (
-                    <span
-                      key={al}
-                      className="rounded border border-border-hairline bg-surface-0 px-2 py-0.5 text-[11px] text-fg-muted"
-                    >
-                      {al}
-                    </span>
-                  ))}
-                </div>
-              ) : null}
-            </div>
-
-            {/* Implication Chains */}
-            {(connectedChains.incoming.length > 0 || connectedChains.outgoing.length > 0) ? (
-              <div className="border-b border-border-hairline px-4 py-3.5">
-                <div className="mb-2 font-mono text-[11px] font-medium text-fg-muted">
-                  IMPLICATIONS
-                </div>
-                {connectedChains.incoming.length > 0 ? (
-                  <div className="mb-2.5 space-y-1.5">
-                    <div className="text-[11.5px] text-fg-muted">Follows from</div>
-                    {connectedChains.incoming.map((ch) => (
-                      <div
-                        key={ch.id}
-                        className="flex flex-wrap items-center gap-1 rounded-md bg-surface-0 p-2 text-[12px]"
-                      >
-                        {ch.premises.map((pid) => (
-                          <button
-                            key={pid}
-                            type="button"
-                            onClick={() => setSelectedNodeId(pid)}
-                            className="rounded bg-surface-2 px-1.5 py-0.5 text-fg hover:bg-surface-3"
-                          >
-                            {nodeById.get(pid)?.label ?? pid}
-                          </button>
-                        ))}
-                      </div>
-                    ))}
-                  </div>
-                ) : null}
-                {connectedChains.outgoing.length > 0 ? (
-                  <div className="space-y-1.5">
-                    <div className="text-[11.5px] text-fg-muted">Supports</div>
-                    {connectedChains.outgoing.map((ch) => (
-                      <button
-                        key={ch.id}
-                        type="button"
-                        onClick={() => setSelectedNodeId(ch.conclusion)}
-                        className="flex w-full items-center justify-between rounded-md bg-surface-0 px-2.5 py-1.5 text-left text-[12px] text-fg transition-colors hover:bg-surface-3"
-                      >
-                        <span className="truncate">
-                          {nodeById.get(ch.conclusion)?.label ?? ch.conclusion}
-                        </span>
-                        <ArrowRight className="h-3.5 w-3.5 shrink-0 text-fg-muted" aria-hidden="true" />
-                      </button>
-                    ))}
-                  </div>
-                ) : null}
-              </div>
-            ) : null}
-
-            {/* Provenance Sessions */}
-            <div className="px-4 py-3.5">
-              <div className="mb-2 font-mono text-[11px] font-medium text-fg-muted">
-                PROVENANCE
-              </div>
-              {selectedProposition.provenance.length === 0 ? (
-                <p className="text-[12px] text-fg-muted">No recorded provenance.</p>
-              ) : (
-                <div className="space-y-1.5">
-                  {Array.from(new Set(selectedProposition.provenance.map((p) => p.chatId))).map(
-                    (cid) => {
-                      const label = sourceTitles[cid] ?? cid;
-                      const isSession = cid.startsWith("chat_");
-                      return isSession ? (
-                        <button
-                          key={cid}
-                          type="button"
-                          onClick={() => onOpenChat(cid)}
-                          className="flex w-full items-center justify-between rounded-md border border-border-hairline bg-surface-0 px-2.5 py-1.5 text-left text-[12.5px] text-fg transition-colors hover:bg-surface-3"
-                        >
-                          <span className="truncate">{label}</span>
-                          <ArrowRight className="h-3.5 w-3.5 shrink-0 text-fg-muted" aria-hidden="true" />
-                        </button>
-                      ) : (
-                        <div
-                          key={cid}
-                          className="rounded-md border border-border-hairline bg-surface-0 px-2.5 py-1.5 text-[12px] text-fg-muted"
-                        >
-                          {label}
-                        </div>
-                      );
-                    }
-                  )}
-                </div>
-              )}
-            </div>
-          </div>
-
-          <div className="flex flex-col gap-2 border-t border-border-hairline bg-surface-0/60 p-3.5">
-            <div className="grid grid-cols-2 gap-2">
-              <button
-                type="button"
-                onClick={() =>
-                  void onCreateSession(
-                    `Explore ${selectedProposition.name}: ${selectedProposition.statement}`,
-                    modelId,
-                    effort
-                  )
-                }
-                className="inline-flex h-8 items-center justify-center gap-1.5 rounded-md bg-fg px-2.5 text-[12px] font-semibold text-surface-1 transition-colors hover:bg-white"
-              >
-                <MessageSquarePlus className="h-3.5 w-3.5" strokeWidth={1.75} aria-hidden="true" />
-                <span>Explore</span>
-              </button>
-              <button
-                type="button"
-                onClick={() =>
-                  void onPracticeFromNodes(selectedProposition.name, [
-                    {
-                      id: selectedProposition.id,
-                      name: selectedProposition.name,
-                      statement: selectedProposition.statement,
-                    },
-                  ])
-                }
-                className="inline-flex h-8 items-center justify-center gap-1.5 rounded-md border border-border-hairline bg-surface-2 px-2.5 text-[12px] font-medium text-fg transition-colors hover:bg-surface-3"
-              >
-                <FlaskConical className="h-3.5 w-3.5 text-amber" strokeWidth={1.75} aria-hidden="true" />
-                <span>Practice Topic</span>
-              </button>
-            </div>
-            <div className="flex justify-end">
-              <InlineConfirmDelete
-                label={selectedProposition.name}
-                buttonLabel="Delete Node"
-                compact={false}
-                onConfirm={() => {
-                  const idToDelete = selectedProposition.id;
-                  setSelectedNodeId(null);
-                  void onDeleteTarget(idToDelete);
-                }}
-              />
-            </div>
-          </div>
-        </aside>
+        <GraphInspectorPanel
+          selectedProposition={selectedProposition}
+          selectedCluster={selectedCluster}
+          connectedChains={connectedChains}
+          nodeById={nodeById}
+          sourceTitles={sourceTitles}
+          modelId={modelId}
+          effort={effort}
+          onSelectNode={setSelectedNodeId}
+          onOpenChat={onOpenChat}
+          onCreateSession={onCreateSession}
+          onPracticeFromNodes={onPracticeFromNodes}
+          onDeleteTarget={onDeleteTarget}
+        />
       ) : null}
     </div>
   );

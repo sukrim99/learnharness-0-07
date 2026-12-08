@@ -333,7 +333,7 @@ export function FlashcardsWorkspace({
                 </form>
               ) : (
                 <>
-                  <div className="min-h-[84px] text-[15px] text-fg">
+                  <div className="min-h-[84px] text-fg">
                     <ProseMarkdown content={currentCard.front} />
                   </div>
 
@@ -342,7 +342,7 @@ export function FlashcardsWorkspace({
                       <div className="mb-2 font-mono text-[11px] uppercase tracking-wider text-fg-muted">
                         Answer
                       </div>
-                      <div className="text-[15px] text-fg">
+                      <div className="text-fg">
                         <ProseMarkdown content={currentCard.back} />
                       </div>
 

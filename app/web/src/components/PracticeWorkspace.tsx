@@ -115,7 +115,7 @@ function PracticeProblemCard({
             )}
           </button>
           {showHint ? (
-            <div className="mt-2 rounded-md border border-border-hairline bg-surface-0 px-3.5 py-2.5 text-[13px] text-fg-muted">
+            <div className="mt-2 rounded-md border border-border-hairline bg-surface-0 px-3.5 py-2.5 text-fg-muted">
               <ProseMarkdown content={problem.hint} />
             </div>
           ) : null}

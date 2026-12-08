@@ -82,6 +82,13 @@ sequenceDiagram
 - **Guard Windows command-line:** Prompt dipotong aman pada `20_000` karakter agar tidak menabrak batas `CreateProcess` Windows 32 KB.
 - **Delta Prompt Optimization:** Jika `conversationId`, `phase`, dan kondisi turn cocok di `hop == 0`, orchestrator mengirim delta prompt ringkas; bila berubah fase atau `hop > 0`, orchestrator mengirim full prompt beserta system prompt peran aktif (`prober` atau `teacher`).
 
+### Dual-Plane `agy` Isolation Architecture
+
+LearnHarness memisahkan agen pengembangan repositori dari agen runtime pembelajaran pengguna akhir melalui dua plane terisolasi:
+
+- **Dev Plane (`.agents/`):** Digunakan saat pengembangan repositori (`lh-orchestrator`, `lh-backend-engine`, dll., beserta plugin lokal `lh-superpowers` dan `lh-ponytail`).
+- **App Runtime Plane (`app/runtime_agents/.agents/`):** Dibundel ke dalam `LearnHarness.exe` (diakses melalui `sys._MEIPASS / "runtime_agents" / ".agents"`), disinkronkan ke `isolated_empty_cwd()` (`%TEMP%\learnharness_empty_cwd`) dengan pengecualian global dinamis, dan dirutekan per fase/job (`lh-app-prober`, `lh-app-teacher`, `lh-app-coach`, `lh-app-kg-worker`) dengan alat pembelajaran *read-only* yang dikendalikan oleh `agent.learningTools`.
+
 ---
 
 ## 3. Lapisan Modul Backend & Frontend

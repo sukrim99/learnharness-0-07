@@ -1,4 +1,5 @@
 import type {
+  AgyModel,
   ChatMessage,
   MessagePart,
   Phase,
@@ -42,6 +43,72 @@ export const THINKING_LEVELS: ThinkingLevel[] = [
   "xhigh",
   "max",
 ];
+
+const EMBEDDED_EFFORT_SUFFIX_RE = /-(low|medium|high|xhigh|max)$/i;
+
+export function getModelEmbeddedEffort(modelId: string): ThinkingLevel | null {
+  const m = EMBEDDED_EFFORT_SUFFIX_RE.exec(modelId.trim());
+  return m ? (m[1].toLowerCase() as ThinkingLevel) : null;
+}
+
+function getModelBasePrefix(modelId: string): string | null {
+  const trimmed = modelId.trim();
+  const m = EMBEDDED_EFFORT_SUFFIX_RE.exec(trimmed);
+  if (!m) return null;
+  return trimmed.slice(0, trimmed.length - m[0].length);
+}
+
+export function modelSupportsEffort(modelId: string): boolean {
+  return !modelId.toLowerCase().includes("orchestrator");
+}
+
+export function resolveModelEffortChange(
+  nextModelId: string,
+  currentEffort: ThinkingLevel
+): ThinkingLevel {
+  const embedded = getModelEmbeddedEffort(nextModelId);
+  return embedded ?? currentEffort;
+}
+
+export function resolveEffortModelChange(
+  currentModelId: string,
+  nextEffort: ThinkingLevel,
+  models: AgyModel[]
+): { modelId: string; effort: ThinkingLevel } {
+  const embedded = getModelEmbeddedEffort(currentModelId);
+  if (!embedded) {
+    return { modelId: currentModelId, effort: nextEffort };
+  }
+  const prefix = getModelBasePrefix(currentModelId);
+  if (prefix) {
+    const targetId = `${prefix}-${nextEffort}`.toLowerCase();
+    const sibling = models.find((m) => m.id.trim().toLowerCase() === targetId);
+    if (sibling) {
+      return { modelId: sibling.id, effort: nextEffort };
+    }
+  }
+  return { modelId: currentModelId, effort: embedded };
+}
+
+export function availableEffortsForModel(
+  modelId: string,
+  models: AgyModel[]
+): ThinkingLevel[] {
+  if (!modelSupportsEffort(modelId)) return [];
+  const embedded = getModelEmbeddedEffort(modelId);
+  if (!embedded) return THINKING_LEVELS;
+
+  const prefix = getModelBasePrefix(modelId)?.toLowerCase() ?? "";
+  const available = new Set<ThinkingLevel>([embedded]);
+  for (const m of models) {
+    const mEffort = getModelEmbeddedEffort(m.id);
+    const mPrefix = getModelBasePrefix(m.id)?.toLowerCase() ?? "";
+    if (mEffort && mPrefix === prefix) {
+      available.add(mEffort);
+    }
+  }
+  return THINKING_LEVELS.filter((lvl) => available.has(lvl));
+}
 
 export const EXTRACTION_CHUNK_TOKENS_FLOOR = 500;
 export const COMPACTION_THRESHOLD_FLOOR = 32_000;
