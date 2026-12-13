@@ -32,7 +32,7 @@
 | `lh-assessment-coach` | Learning | `QuizCard` calibration, Practice Grader, FSRS-6 retention & active recall |
 | `lh-learning-evaluator` | Learning | Session replay audit, persona simulation QA, pedagogy regression checks |
 
-### Local Skills (`.agents/skills/` — 5 Adopted/Adapted + 13 Custom)
+### Local Skills (`.agents/skills/` — 9 Adopted/Adapted + 13 Custom)
 
 - **Adopted / Adapted from Open-Source:**
   - `react-best-practices` (`vercel-labs/agent-skills`)
@@ -40,6 +40,7 @@
   - `systematic-debugging` (`obra/superpowers`)
   - `verification-before-completion` (`obra/superpowers`)
   - `exam-prep-active-recall` (`ZeKaiNie/universal-examprep-skill`)
+  - `design-md`, `stitch-design`, `stitch-react-components`, `stitch-taste-design` (`google-labs-code/stitch-skills`)
 - **Custom Engineering (7):** `lh-dev-bootstrap`, `lh-patch-cycle`, `lh-agy-token-tuning`, `lh-ui-verify`, `lh-build-release`, `lh-maintenance-audit`, `lh-docs-sync`
 - **Custom Learning & Pedagogy (6):** `lh-pedagogy-prompt-lab`, `lh-learner-profile-engine`, `lh-kg-pdf-obsidian`, `lh-practice-fsrs-tuning`, `lh-codebase-study-mode`, `lh-session-replay-audit`
 

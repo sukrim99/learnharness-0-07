@@ -4,7 +4,7 @@ import { derivePlanStatuses, topologicalOrder } from "../lib/domain";
 import { cn } from "../lib/utils";
 import type { ChatMessage, PlanNodeStatus, PlanTree } from "../types/api";
 
-interface PlanTreeSvgProps {
+export interface PlanTreeSvgProps {
   tree: PlanTree | undefined;
   messages: ChatMessage[];
   statusesOverride?: Record<string, PlanNodeStatus>;
@@ -17,6 +17,8 @@ interface PositionedNode {
   title: string;
   x: number;
   y: number;
+  w: number;
+  h: number;
   status: PlanNodeStatus;
 }
 
@@ -26,8 +28,9 @@ export const PlanTreeSvg = memo(function PlanTreeSvg({
   statusesOverride,
   orderOverride,
   onSelectNode,
-}: PlanTreeSvgProps) {
+}: Readonly<PlanTreeSvgProps>) {
   const [hovered, setHovered] = useState<PositionedNode | null>(null);
+  const [focusedId, setFocusedId] = useState<string | null>(null);
 
   const statuses = useMemo(
     () =>
@@ -39,9 +42,15 @@ export const PlanTreeSvg = memo(function PlanTreeSvg({
 
   const layout = useMemo(() => {
     if (!tree || !tree.nodes || tree.nodes.length === 0) {
-      return { nodes: [] as PositionedNode[], edges: [] as Array<{ from: PositionedNode; to: PositionedNode }>, width: 280, height: 120 };
+      return {
+        nodes: [] as PositionedNode[],
+        edges: [] as Array<{ from: PositionedNode; to: PositionedNode }>,
+        width: 280,
+        height: 140,
+      };
     }
-    const order = orderOverride && orderOverride.length > 0 ? orderOverride : topologicalOrder(tree);
+    const order =
+      orderOverride && orderOverride.length > 0 ? orderOverride : topologicalOrder(tree);
     const titleMap = new Map(tree.nodes.map((n) => [n.id, n.title]));
     const preds = new Map<string, string[]>();
     for (const id of order) preds.set(id, []);
@@ -68,10 +77,9 @@ export const PlanTreeSvg = memo(function PlanTreeSvg({
       layers.get(d)!.push(id);
     }
 
-    const width = 276;
-    const nodeW = 112;
-    const nodeH = 44;
-    const rowGap = 72;
+    const width = 280;
+    const nodeH = 48;
+    const rowGap = 76;
     const topPad = 24;
 
     const posMap = new Map<string, PositionedNode>();
@@ -80,7 +88,13 @@ export const PlanTreeSvg = memo(function PlanTreeSvg({
     for (let layer = 0; layer <= maxLayer; layer++) {
       const ids = layers.get(layer) ?? [];
       const count = ids.length;
-      const spacing = count > 1 ? Math.min(126, (width - 24) / count) : 0;
+      const nodeW =
+        count <= 1
+          ? 168
+          : count === 2
+            ? 124
+            : Math.max(82, Math.floor((width - 12 - (count - 1) * 8) / count));
+      const spacing = count > 1 ? Math.min(nodeW + 12, (width - nodeW - 8) / (count - 1)) : 0;
       const startX = width / 2 - ((count - 1) * spacing) / 2;
       ids.forEach((id, idx) => {
         const p: PositionedNode = {
@@ -88,6 +102,8 @@ export const PlanTreeSvg = memo(function PlanTreeSvg({
           title: titleMap.get(id) ?? id,
           x: startX + idx * spacing,
           y: topPad + layer * rowGap + nodeH / 2,
+          w: nodeW,
+          h: nodeH,
           status: statuses[id] ?? "upcoming",
         };
         posMap.set(id, p);
@@ -102,28 +118,33 @@ export const PlanTreeSvg = memo(function PlanTreeSvg({
       if (from && to) edges.push({ from, to });
     }
 
-    const height = Math.max(160, topPad * 2 + (maxLayer + 1) * rowGap);
-    return { nodes: positioned, edges, width, height, nodeW, nodeH };
-  }, [tree, statuses]);
+    const height = Math.max(168, topPad * 2 + (maxLayer + 1) * rowGap);
+    return { nodes: positioned, edges, width, height };
+  }, [tree, statuses, orderOverride]);
 
   const doneCount = useMemo(
     () => Object.values(statuses).filter((s) => s === "done").length,
     [statuses]
   );
   const totalCount = tree?.nodes.length ?? 0;
+  const pct = totalCount > 0 ? Math.round((doneCount / totalCount) * 100) : 0;
 
   if (!tree || totalCount === 0) {
     return (
       <aside
         aria-label="Lesson plan tree"
-        className="flex h-full w-[300px] shrink-0 flex-col border-l border-border-hairline bg-surface-0 p-4"
+        className="flex h-full w-[304px] shrink-0 flex-col border-l border-border-hairline bg-surface-0"
       >
-        <div className="flex items-center gap-2 text-[13px] font-semibold text-fg">
-          <GitBranch className="h-4 w-4 text-amber" strokeWidth={1.75} aria-hidden="true" />
-          <span>Lesson Plan DAG</span>
+        <div className="flex h-14 shrink-0 items-center justify-between border-b border-border-hairline px-4">
+          <div className="flex items-center gap-2 text-[13px] font-semibold text-fg">
+            <GitBranch className="h-4 w-4 text-amber" strokeWidth={1.75} aria-hidden="true" />
+            <span>Lesson Plan DAG</span>
+          </div>
         </div>
-        <div className="mt-6 rounded-lg border border-border-hairline bg-surface-1 p-4 text-[12.5px] leading-relaxed text-fg-muted">
-          The Teacher constructs an acyclic roadmap here once probing finishes and planning begins.
+        <div className="p-4">
+          <div className="rounded-xl border border-border-hairline bg-surface-1 p-4 text-[12.5px] leading-relaxed text-fg-muted">
+            The Teacher constructs an acyclic roadmap here once probing finishes and planning begins.
+          </div>
         </div>
       </aside>
     );
@@ -132,22 +153,28 @@ export const PlanTreeSvg = memo(function PlanTreeSvg({
   return (
     <aside
       aria-label="Lesson plan tree"
-      className="relative flex h-full w-[300px] shrink-0 flex-col border-l border-border-hairline bg-surface-0"
+      className="relative flex h-full w-[304px] shrink-0 flex-col border-l border-border-hairline bg-surface-0"
     >
-      <div className="border-b border-border-hairline px-4 py-3">
-        <div className="flex items-center justify-between">
+      <div className="shrink-0 border-b border-border-hairline px-4 py-3.5">
+        <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 text-[13px] font-semibold text-fg">
             <GitBranch className="h-4 w-4 text-amber" strokeWidth={1.75} aria-hidden="true" />
             <span>Lesson Plan DAG</span>
           </div>
-          <span className="font-mono text-[11.5px] text-fg-muted tabular-nums">
-            {doneCount}/{totalCount}
-          </span>
+          <div className="flex items-center gap-2 font-mono text-[11px] tabular-nums">
+            <span className="font-semibold text-fg">{pct}%</span>
+            <span className="text-fg-muted">
+              {doneCount}/{totalCount}
+            </span>
+          </div>
         </div>
-        <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-surface-2">
+        <div className="mt-2.5 h-1.5 w-full overflow-hidden rounded-full bg-surface-2">
           <div
-            className="h-full rounded-full bg-success transition-all duration-200"
-            style={{ width: `${totalCount > 0 ? Math.round((doneCount / totalCount) * 100) : 0}%` }}
+            className={cn(
+              "h-full rounded-full transition-all duration-300",
+              pct === 100 ? "bg-success" : "bg-amber"
+            )}
+            style={{ width: `${pct}%` }}
           />
         </div>
       </div>
@@ -170,50 +197,78 @@ export const PlanTreeSvg = memo(function PlanTreeSvg({
               refY="3.5"
               orient="auto"
             >
-              <path d="M0,0.5 L6.5,3.5 L0,6.5 z" fill="rgba(255,255,255,0.28)" />
+              <path
+                d="M0,0.5 L6.5,3.5 L0,6.5 z"
+                fill="var(--color-border-strong)"
+                fillOpacity="0.85"
+              />
+            </marker>
+            <marker
+              id="lh-plan-arrow-done"
+              markerWidth="7"
+              markerHeight="7"
+              refX="6"
+              refY="3.5"
+              orient="auto"
+            >
+              <path
+                d="M0,0.5 L6.5,3.5 L0,6.5 z"
+                fill="var(--color-success)"
+                fillOpacity="0.8"
+              />
             </marker>
           </defs>
 
           {layout.edges.map((edge, idx) => {
             const x1 = edge.from.x;
-            const y1 = edge.from.y + 22;
+            const y1 = edge.from.y + edge.from.h / 2;
             const x2 = edge.to.x;
-            const y2 = edge.to.y - 22;
+            const y2 = edge.to.y - edge.to.h / 2;
             const cy = (y1 + y2) / 2;
+            const isCompletedEdge = edge.from.status === "done";
             return (
               <path
                 key={`${edge.from.id}-${edge.to.id}-${idx}`}
                 d={`M ${x1} ${y1} C ${x1} ${cy}, ${x2} ${cy}, ${x2} ${y2}`}
                 fill="none"
-                stroke="rgba(255,255,255,0.2)"
-                strokeWidth="1.25"
-                markerEnd="url(#lh-plan-arrow)"
+                stroke={isCompletedEdge ? "var(--color-success)" : "var(--color-border-strong)"}
+                strokeOpacity={isCompletedEdge ? 0.55 : 0.65}
+                strokeWidth="1.35"
+                markerEnd={isCompletedEdge ? "url(#lh-plan-arrow-done)" : "url(#lh-plan-arrow)"}
               />
             );
           })}
 
           {layout.nodes.map((node) => {
-            const w = 112;
-            const h = 44;
-            const x = node.x - w / 2;
-            const y = node.y - h / 2;
-            const fill =
-              node.status === "done"
-                ? "rgba(91, 185, 140, 0.10)"
-                : node.status === "current"
-                  ? "rgba(232, 184, 75, 0.12)"
-                  : "#1b1b1d";
+            const x = node.x - node.w / 2;
+            const y = node.y - node.h / 2;
+            const isHovered = hovered?.id === node.id;
+            const isFocused = focusedId === node.id;
+
             const stroke =
               node.status === "done"
-                ? "#5bb98c"
+                ? "var(--color-success)"
                 : node.status === "current"
-                  ? "#e8b84b"
+                  ? "var(--color-amber)"
                   : node.status === "next"
-                    ? "rgba(255,255,255,0.28)"
-                    : "rgba(255,255,255,0.08)";
-            const textColor = node.status === "upcoming" ? "#8d8d8d" : "#e6e6e6";
+                    ? "var(--color-border-strong)"
+                    : "var(--color-border-subtle)";
+
+            const statusColor =
+              node.status === "done"
+                ? "var(--color-success)"
+                : node.status === "current"
+                  ? "var(--color-amber)"
+                  : "var(--color-fg-muted)";
+
+            const textColor =
+              node.status === "upcoming" ? "var(--color-fg-muted)" : "var(--color-fg)";
+
+            const maxChars = Math.max(10, Math.floor((node.w - 20) / 6.2));
             const label =
-              node.title.length > 24 ? `${node.title.slice(0, 22)}…` : node.title;
+              node.title.length > maxChars
+                ? `${node.title.slice(0, maxChars - 1)}…`
+                : node.title;
 
             return (
               <g
@@ -230,48 +285,120 @@ export const PlanTreeSvg = memo(function PlanTreeSvg({
                 }}
                 onMouseEnter={() => setHovered(node)}
                 onMouseLeave={() => setHovered((cur) => (cur?.id === node.id ? null : cur))}
-                className="cursor-pointer focus-visible:outline-none"
+                onFocus={() => {
+                  setFocusedId(node.id);
+                  setHovered(node);
+                }}
+                onBlur={() => {
+                  setFocusedId((cur) => (cur === node.id ? null : cur));
+                  setHovered((cur) => (cur?.id === node.id ? null : cur));
+                }}
+                className="cursor-pointer outline-none"
               >
+                {isFocused ? (
+                  <rect
+                    x={x - 3}
+                    y={y - 3}
+                    width={node.w + 6}
+                    height={node.h + 6}
+                    rx={12}
+                    fill="none"
+                    stroke="var(--color-amber)"
+                    strokeWidth={2}
+                  />
+                ) : null}
+
+                {/* Base card surface */}
                 <rect
                   x={x}
                   y={y}
-                  width={w}
-                  height={h}
-                  rx={8}
-                  fill={fill}
-                  stroke={stroke}
+                  width={node.w}
+                  height={node.h}
+                  rx={10}
+                  fill="var(--color-surface-2)"
+                  stroke={isHovered && node.status !== "current" ? "var(--color-border-strong)" : stroke}
                   strokeWidth={node.status === "current" ? 1.5 : 1}
                 />
-                <circle
-                  cx={x + 12}
-                  cy={y + 13}
-                  r={3.2}
-                  fill={
-                    node.status === "done"
-                      ? "#5bb98c"
-                      : node.status === "current"
-                        ? "#e8b84b"
-                        : node.status === "next"
-                          ? "#e6e6e6"
-                          : "#434343"
-                  }
-                />
+
+                {/* Semantic status tint overlay */}
+                {node.status === "done" || node.status === "current" ? (
+                  <rect
+                    x={x}
+                    y={y}
+                    width={node.w}
+                    height={node.h}
+                    rx={10}
+                    fill={node.status === "done" ? "var(--color-success)" : "var(--color-amber)"}
+                    fillOpacity={node.status === "current" ? 0.13 : 0.1}
+                    pointerEvents="none"
+                  />
+                ) : null}
+
+                {/* Status indicator */}
+                {node.status === "current" ? (
+                  <>
+                    <circle
+                      cx={x + 13}
+                      cy={y + 15}
+                      r={5.5}
+                      fill="var(--color-amber)"
+                      fillOpacity={0.22}
+                    />
+                    <circle cx={x + 13} cy={y + 15} r={3} fill="var(--color-amber)" />
+                  </>
+                ) : node.status === "done" ? (
+                  <g>
+                    <circle
+                      cx={x + 13}
+                      cy={y + 15}
+                      r={5}
+                      fill="var(--color-success)"
+                      fillOpacity={0.18}
+                    />
+                    <path
+                      d={`M ${x + 10.5} ${y + 15} L ${x + 12.3} ${y + 16.8} L ${x + 15.6} ${y + 13.3}`}
+                      fill="none"
+                      stroke="var(--color-success)"
+                      strokeWidth="1.5"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    />
+                  </g>
+                ) : node.status === "next" ? (
+                  <circle
+                    cx={x + 13}
+                    cy={y + 15}
+                    r={3.2}
+                    fill="none"
+                    stroke="var(--color-fg)"
+                    strokeWidth={1.3}
+                  />
+                ) : (
+                  <circle
+                    cx={x + 13}
+                    cy={y + 15}
+                    r={3}
+                    fill="var(--color-border-strong)"
+                  />
+                )}
+
                 <text
-                  x={x + 20}
-                  y={y + 16}
-                  fill="#8d8d8d"
+                  x={x + 23}
+                  y={y + 18}
+                  fill={statusColor}
                   fontSize="9.5"
-                  fontFamily="JetBrains Mono, monospace"
+                  fontWeight="600"
+                  style={{ fontFamily: "var(--font-mono)" }}
                 >
                   {node.status}
                 </text>
                 <text
                   x={x + 10}
-                  y={y + 32}
+                  y={y + 35}
                   fill={textColor}
-                  fontSize="11"
+                  fontSize="11.5"
                   fontWeight="500"
-                  fontFamily="Inter, Segoe UI, sans-serif"
+                  style={{ fontFamily: "var(--font-sans)" }}
                 >
                   {label}
                 </text>
@@ -281,48 +408,51 @@ export const PlanTreeSvg = memo(function PlanTreeSvg({
         </svg>
       </div>
 
-      {/* Hover full-title tooltip */}
+      {/* Elevated hover full-title tooltip */}
       {hovered ? (
-        <div className="mx-3 mb-2 rounded-md border border-border-strong bg-surface-2 px-3 py-2 text-[12px] text-fg shadow-lg">
-          <div className="font-medium">{hovered.title}</div>
-          <div className="mt-0.5 font-mono text-[10.5px] text-fg-muted">
+        <div className="lh-elevation-md mx-3 mb-2.5 rounded-xl border border-border-strong bg-surface-2 px-3 py-2.5 text-[12px] text-fg">
+          <div className="flex items-start justify-between gap-2">
+            <span className="font-semibold leading-snug text-fg">{hovered.title}</span>
+            <PlanStatusPill status={hovered.status} />
+          </div>
+          <div className="mt-1 font-mono text-[10.5px] text-fg-muted">
             {hovered.id} · click to focus in composer
           </div>
         </div>
       ) : null}
 
-      {/* Legend */}
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-border-hairline px-4 py-2.5 text-[11px] text-fg-muted">
-        <span className="inline-flex items-center gap-1">
+      {/* Balanced Legend Footer */}
+      <div className="grid shrink-0 grid-cols-2 gap-x-3 gap-y-1.5 border-t border-border-hairline px-4 py-3 text-[11px] text-fg-muted">
+        <span className="inline-flex items-center gap-1.5">
           <Check className="h-3 w-3 text-success" strokeWidth={2.5} aria-hidden="true" />
-          Done
+          <span>Done</span>
         </span>
-        <span className="inline-flex items-center gap-1">
+        <span className="inline-flex items-center gap-1.5">
           <span className="h-2 w-2 rounded-full bg-amber" />
-          Current
+          <span>Current</span>
         </span>
-        <span className="inline-flex items-center gap-1">
-          <span className="h-2 w-2 rounded-full border border-fg/50" />
-          Next
+        <span className="inline-flex items-center gap-1.5">
+          <span className="h-2 w-2 rounded-full border border-fg/60" />
+          <span>Next</span>
         </span>
-        <span className="inline-flex items-center gap-1">
+        <span className="inline-flex items-center gap-1.5">
           <span className="h-2 w-2 rounded-full bg-border-strong" />
-          Upcoming
+          <span>Upcoming</span>
         </span>
       </div>
     </aside>
   );
 });
 
-export function PlanStatusPill({ status }: { status: PlanNodeStatus }) {
+export function PlanStatusPill({ status }: Readonly<{ status: PlanNodeStatus }>) {
   return (
     <span
       className={cn(
-        "rounded px-1.5 py-0.5 font-mono text-[10.5px]",
+        "shrink-0 rounded-full px-2 py-0.5 font-mono text-[10px] font-medium",
         status === "done" && "bg-success/15 text-success",
         status === "current" && "bg-amber/15 text-amber",
         status === "next" && "bg-surface-3 text-fg",
-        status === "upcoming" && "bg-surface-2 text-fg-muted"
+        status === "upcoming" && "bg-surface-1 text-fg-muted"
       )}
     >
       {status}

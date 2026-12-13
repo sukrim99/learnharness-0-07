@@ -1,4 +1,5 @@
 import { AlertCircle, RotateCcw } from "lucide-react";
+import { BrandMark } from "./components/BrandMark";
 import { CodeGraphModal } from "./components/CodeGraphModal";
 import { CommandPalette } from "./components/CommandPalette";
 import { DrawingPadModal } from "./components/DrawingPadModal";
@@ -85,20 +86,53 @@ export function App() {
 
   if (loading) {
     return (
-      <div className="flex h-screen w-screen bg-surface-1 text-fg">
-        <div className="w-[272px] shrink-0 space-y-3 border-r border-border-hairline bg-surface-0 p-4">
-          <div className="lh-skeleton h-8 rounded-md" />
-          <div className="lh-skeleton h-8 rounded-md" />
-          <div className="lh-skeleton h-7 rounded-md" />
-          <div className="mt-4 space-y-2">
-            <div className="lh-skeleton h-8 rounded-md" />
-            <div className="lh-skeleton h-8 rounded-md" />
-            <div className="lh-skeleton h-8 rounded-md" />
+      <div
+        aria-busy="true"
+        aria-label="Loading LearnHarness workspace"
+        className="flex h-screen w-screen overflow-hidden bg-surface-1 text-fg"
+      >
+        {/* Layout-matched Sidebar Skeleton */}
+        <aside className="flex w-[268px] shrink-0 flex-col border-r border-border-hairline bg-surface-0">
+          <div className="flex h-13 items-center justify-between border-b border-border-hairline px-3.5">
+            <BrandMark size={22} showWordmark />
+            <div className="lh-skeleton h-6 w-6 rounded-md" />
           </div>
-        </div>
-        <div className="flex-1 space-y-4 p-6">
-          <div className="lh-skeleton h-11 rounded-xl" />
-          <div className="lh-skeleton h-[70vh] rounded-xl" />
+          <div className="space-y-2 border-b border-border-hairline p-3">
+            <div className="lh-skeleton h-9 rounded-lg" />
+            <div className="lh-skeleton h-8 rounded-lg" />
+          </div>
+          <div className="space-y-1 border-b border-border-hairline px-2.5 py-2.5">
+            <div className="lh-skeleton h-8 rounded-lg" />
+            <div className="lh-skeleton h-8 rounded-lg" />
+            <div className="lh-skeleton h-8 rounded-lg" />
+            <div className="lh-skeleton h-8 rounded-lg" />
+          </div>
+          <div className="flex-1 space-y-2 p-3">
+            <div className="lh-skeleton h-8 rounded-lg" />
+            <div className="lh-skeleton h-7 rounded-lg" />
+            <div className="pt-1 space-y-1.5">
+              <div className="lh-skeleton h-8 rounded-lg" />
+              <div className="lh-skeleton h-8 rounded-lg" />
+              <div className="lh-skeleton h-8 rounded-lg" />
+              <div className="lh-skeleton h-8 w-4/5 rounded-lg" />
+            </div>
+          </div>
+          <div className="flex h-11 items-center justify-between border-t border-border-hairline px-3">
+            <div className="lh-skeleton h-4 w-24 rounded" />
+            <div className="lh-skeleton h-6 w-16 rounded-md" />
+          </div>
+        </aside>
+
+        {/* Layout-matched Workspace Skeleton */}
+        <div className="flex min-w-0 flex-1 flex-col justify-between p-4">
+          <div className="lh-skeleton h-12 rounded-xl" />
+          <div className="mx-auto my-auto flex w-full max-w-md flex-col items-center gap-3">
+            <div className="lh-skeleton h-3 w-48 rounded-full" />
+            <div className="lh-skeleton h-2.5 w-32 rounded-full" />
+          </div>
+          <div className="mx-auto w-full max-w-[680px]">
+            <div className="lh-skeleton h-14 rounded-2xl" />
+          </div>
         </div>
       </div>
     );
@@ -107,24 +141,37 @@ export function App() {
   if (bootError || !graph || !settings || !renderSettings) {
     return (
       <div className="flex h-screen w-screen items-center justify-center bg-surface-1 p-6 text-fg">
-        <div className="max-w-md rounded-xl border border-danger/40 bg-surface-2 p-6">
-          <div className="flex items-center gap-2.5 text-danger">
-            <AlertCircle className="h-5 w-5" strokeWidth={2} aria-hidden="true" />
-            <h1 className="text-[16px] font-semibold text-fg">
-              Unable to load LearnHarness workspace
-            </h1>
+        <div className="lh-elevation-md w-full max-w-md rounded-2xl border border-danger/35 bg-surface-2 p-6">
+          <BrandMark size={26} showWordmark subtitle="Adaptive Knowledge Studio" />
+
+          <div className="my-4 border-t border-border-hairline" />
+
+          <div className="flex items-start gap-2.5">
+            <AlertCircle
+              className="mt-0.5 h-5 w-5 shrink-0 text-danger"
+              strokeWidth={1.75}
+              aria-hidden="true"
+            />
+            <div className="min-w-0 flex-1">
+              <h1 className="text-[15px] font-semibold text-fg">
+                Unable to load LearnHarness workspace
+              </h1>
+              <p className="mt-1.5 rounded-lg border border-border-hairline bg-surface-0 px-3 py-2 font-mono text-[12px] leading-relaxed text-fg-muted">
+                {bootError ?? "Unexpected empty bootstrap response from local API server."}
+              </p>
+            </div>
           </div>
-          <p className="mt-2 text-[13px] text-fg-muted">
-            {bootError ?? "Unexpected empty bootstrap response from local API server."}
-          </p>
-          <button
-            type="button"
-            onClick={() => void loadBootstrap()}
-            className="mt-4 inline-flex h-8 items-center gap-1.5 rounded-md bg-fg px-3.5 text-[12.5px] font-semibold text-surface-1 hover:bg-white"
-          >
-            <RotateCcw className="h-3.5 w-3.5" strokeWidth={2} aria-hidden="true" />
-            <span>Retry Connection</span>
-          </button>
+
+          <div className="mt-5 flex justify-end">
+            <button
+              type="button"
+              onClick={() => void loadBootstrap()}
+              className="inline-flex h-9 items-center gap-2 rounded-lg bg-fg px-4 text-[13px] font-semibold text-surface-1 transition-[opacity,transform] duration-150 hover:opacity-92 active:translate-y-[0.5px]"
+            >
+              <RotateCcw className="h-3.5 w-3.5" strokeWidth={2} aria-hidden="true" />
+              <span>Retry Connection</span>
+            </button>
+          </div>
         </div>
       </div>
     );
@@ -294,7 +341,6 @@ export function App() {
               setActiveChatId(cid);
               setWorkspace("session");
             }}
-            onOpenCodeGraph={() => setCodegraphOpen(true)}
             onOpenSettings={() => setSettingsOpen(true)}
             onExportObsidian={async () => {
               const bundle = await api.exportGraphMarkdown();
@@ -388,6 +434,8 @@ export function App() {
         onSelectGraph={() => setWorkspace("graph")}
         onNewTeaching={handleNewTeaching}
         onSelectPractice={() => setWorkspace("practice")}
+        onSelectFlashcards={() => setWorkspace("flashcards")}
+        onOpenDrawingPad={() => setDrawingPadOpen(true)}
         onOpenCodeGraph={() => setCodegraphOpen(true)}
         onOpenSettings={() => setSettingsOpen(true)}
         onSelectChat={(cid) => {

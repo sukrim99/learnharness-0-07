@@ -30,6 +30,10 @@ skills:
   - react-modernization
   - typescript-pro
   - impeccable
+  - design-md
+  - stitch-design
+  - stitch-react-components
+  - stitch-taste-design
   - karpathy-guidelines
   - web-design-guidelines
   - lh-ui-verify

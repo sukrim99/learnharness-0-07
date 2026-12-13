@@ -1,4 +1,4 @@
-import { memo, useState, type ComponentPropsWithoutRef } from "react";
+import { memo, useEffect, useRef, useState, type ComponentPropsWithoutRef } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import remarkMath from "remark-math";
@@ -12,9 +12,18 @@ function CodeBlock({
   ...props
 }: ComponentPropsWithoutRef<"code"> & { inline?: boolean }) {
   const [copied, setCopied] = useState(false);
+  const timerRef = useRef<number | null>(null);
   const raw = String(children ?? "").replace(/\n$/, "");
   const match = /language-([^\s]+)/.exec(className || "");
   const isBlock = Boolean(match) || raw.includes("\n");
+
+  useEffect(() => {
+    return () => {
+      if (timerRef.current !== null) {
+        window.clearTimeout(timerRef.current);
+      }
+    };
+  }, []);
 
   if (!isBlock) {
     return (
@@ -29,24 +38,34 @@ function CodeBlock({
   const handleCopy = () => {
     navigator.clipboard?.writeText(raw).then(() => {
       setCopied(true);
-      window.setTimeout(() => setCopied(false), 1600);
+      if (timerRef.current !== null) {
+        window.clearTimeout(timerRef.current);
+      }
+      timerRef.current = window.setTimeout(() => setCopied(false), 1600);
     });
   };
 
   return (
-    <div className="my-3 overflow-hidden rounded-lg border border-border-hairline bg-surface-0">
-      <div className="flex items-center justify-between border-b border-border-hairline px-3 py-1.5">
-        <span className="font-mono text-[11px] font-medium text-fg-muted">{lang}</span>
+    <div className="my-4 overflow-hidden rounded-xl border border-border-hairline bg-surface-0">
+      <div className="flex items-center justify-between border-b border-border-hairline bg-surface-2/60 px-3.5 py-2">
+        <span className="rounded-md border border-border-hairline bg-surface-1/80 px-2 py-0.5 font-mono text-[11px] font-medium text-fg-muted">
+          {lang}
+        </span>
         <button
           type="button"
           onClick={handleCopy}
           aria-label={copied ? "Code copied" : "Copy code block"}
-          className="inline-flex min-h-[24px] items-center gap-1.5 rounded px-2 py-0.5 text-[11px] font-medium text-fg-muted transition-colors hover:bg-surface-3 hover:text-fg"
+          className={cn(
+            "inline-flex min-h-[26px] items-center gap-1.5 rounded-md border px-2 py-0.5 text-[11.5px] font-medium transition-colors",
+            copied
+              ? "border-success/35 bg-success/10 text-success"
+              : "border-transparent text-fg-muted hover:border-border-hairline hover:bg-surface-3 hover:text-fg"
+          )}
         >
           {copied ? (
             <>
               <Check className="h-3.5 w-3.5 text-success" strokeWidth={1.75} aria-hidden="true" />
-              <span className="text-success">Copied</span>
+              <span>Copied</span>
             </>
           ) : (
             <>
@@ -56,7 +75,7 @@ function CodeBlock({
           )}
         </button>
       </div>
-      <pre className="overflow-x-auto p-3.5 font-mono text-[13px] leading-relaxed text-fg">
+      <pre className="overflow-x-auto px-4 py-3.5 font-mono text-[13px] leading-relaxed text-fg">
         <code className={className} {...props}>
           {raw}
         </code>
@@ -65,12 +84,15 @@ function CodeBlock({
   );
 }
 
-interface ProseMarkdownProps {
+export interface ProseMarkdownProps {
   content: string;
   className?: string;
 }
 
-export const ProseMarkdown = memo(function ProseMarkdown({ content, className }: ProseMarkdownProps) {
+export const ProseMarkdown = memo(function ProseMarkdown({
+  content,
+  className,
+}: Readonly<ProseMarkdownProps>) {
   return (
     <div className={cn("lh-prose", className)}>
       <ReactMarkdown
@@ -87,7 +109,7 @@ export const ProseMarkdown = memo(function ProseMarkdown({ content, className }:
   );
 });
 
-export function InlineMathMarkdown({ content, className }: ProseMarkdownProps) {
+export function InlineMathMarkdown({ content, className }: Readonly<ProseMarkdownProps>) {
   return (
     <div className={cn("lh-prose text-[0.94em] leading-[1.6]", className)}>
       <ReactMarkdown

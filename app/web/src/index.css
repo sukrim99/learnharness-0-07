@@ -1,24 +1,114 @@
 @import "tailwindcss";
 @import "katex/dist/katex.min.css";
 
+/* ─── Self-Hosted Variable Studio Fonts (/fonts/*.woff2) ───────────────────── */
+@font-face {
+  font-family: "IBM Plex Sans";
+  font-style: normal;
+  font-weight: 400 700;
+  font-display: swap;
+  src: url("/fonts/ibm-plex-sans-latin-ext.woff2") format("woff2");
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF,
+    U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020,
+    U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+
+@font-face {
+  font-family: "IBM Plex Sans";
+  font-style: normal;
+  font-weight: 400 700;
+  font-display: swap;
+  src: url("/fonts/ibm-plex-sans-latin.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA,
+    U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193,
+    U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+@font-face {
+  font-family: "Newsreader";
+  font-style: normal;
+  font-weight: 400 700;
+  font-display: swap;
+  src: url("/fonts/newsreader-latin-ext.woff2") format("woff2");
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF,
+    U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020,
+    U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+
+@font-face {
+  font-family: "Newsreader";
+  font-style: normal;
+  font-weight: 400 700;
+  font-display: swap;
+  src: url("/fonts/newsreader-latin.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA,
+    U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193,
+    U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+@font-face {
+  font-family: "Newsreader";
+  font-style: italic;
+  font-weight: 400 700;
+  font-display: swap;
+  src: url("/fonts/newsreader-italic-latin-ext.woff2") format("woff2");
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF,
+    U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020,
+    U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+
+@font-face {
+  font-family: "Newsreader";
+  font-style: italic;
+  font-weight: 400 700;
+  font-display: swap;
+  src: url("/fonts/newsreader-italic-latin.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA,
+    U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193,
+    U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+@font-face {
+  font-family: "JetBrains Mono";
+  font-style: normal;
+  font-weight: 400 600;
+  font-display: swap;
+  src: url("/fonts/jetbrains-mono-latin-ext.woff2") format("woff2");
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF,
+    U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020,
+    U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+
+@font-face {
+  font-family: "JetBrains Mono";
+  font-style: normal;
+  font-weight: 400 600;
+  font-display: swap;
+  src: url("/fonts/jetbrains-mono-latin.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA,
+    U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193,
+    U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+/* ─── Modern Precision Studio Tokens (Dark Default) ────────────────────────── */
 @theme {
-  --color-surface-0: #0f0f10;
-  --color-surface-1: #141414;
-  --color-surface-2: #1b1b1d;
-  --color-surface-3: #242427;
-  --color-accent: #2a2a2a;
+  --color-surface-0: #0c0d0f;
+  --color-surface-1: #111215;
+  --color-surface-2: #181a1f;
+  --color-surface-3: #22252c;
+  --color-accent: #2a2e37;
   --color-border-hairline: rgba(255, 255, 255, 0.08);
-  --color-border-subtle: #2b2b2b;
-  --color-border-strong: #434343;
-  --color-fg: #e6e6e6;
-  --color-fg-muted: #8d8d8d;
+  --color-border-subtle: #272a33;
+  --color-border-strong: #3e4350;
+  --color-fg: #eceef2;
+  --color-fg-muted: #949aa6;
   --color-amber: #e8b84b;
   --color-success: #5bb98c;
   --color-danger: #e06c75;
 
-  --font-sans: "Inter", "Segoe UI Variable Text", "Segoe UI Variable", "Segoe UI", system-ui, -apple-system, sans-serif;
-  --font-serif: "Newsreader", "Sitka Text", Georgia, Cambria, serif;
-  --font-mono: "JetBrains Mono", "Cascadia Code", "Cascadia Mono", Consolas, monospace;
+  --font-sans: "IBM Plex Sans", "Segoe UI Variable Text", system-ui, -apple-system, sans-serif;
+  --font-serif: "Newsreader", Cambria, Georgia, serif;
+  --font-mono: "JetBrains Mono", "Cascadia Code", Consolas, monospace;
 }
 
 :root {
@@ -26,9 +116,14 @@
   --lh-prose-font: var(--font-sans);
   --lh-prose-size: 16px;
   --lh-prose-leading: 1.68;
-  --lh-prose-tracking: 0.006em;
-  --lh-heading-weight: 900;
-  --lh-glass: color-mix(in srgb, var(--color-surface-1) 84%, transparent);
+  --lh-prose-tracking: 0.004em;
+  --lh-heading-weight: 700;
+  --lh-glass: color-mix(in srgb, var(--color-surface-2) 82%, transparent);
+  --lh-glass-specular: color-mix(in srgb, var(--color-fg) 6%, transparent);
+  --lh-shadow-sm: rgba(0, 0, 0, 0.28);
+  --lh-shadow-md: rgba(0, 0, 0, 0.42);
+  --lh-shadow-lg: rgba(0, 0, 0, 0.65);
+  --lh-backdrop: rgba(6, 7, 10, 0.68);
 }
 
 html,
@@ -40,6 +135,7 @@ body,
   background-color: var(--color-surface-1);
   color: var(--color-fg);
   font-family: var(--font-sans);
+  font-feature-settings: "cv02" 1, "cv03" 1, "cv04" 1, "cv11" 1;
   overflow: hidden;
 }
 
@@ -95,8 +191,9 @@ dialog:modal {
 }
 
 dialog::backdrop {
-  background: rgba(0, 0, 0, 0.65);
-  backdrop-filter: blur(4px);
+  background: var(--lh-backdrop);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
   overflow: hidden;
   overscroll-behavior: contain;
 }
@@ -114,10 +211,32 @@ dialog::backdrop {
   white-space: nowrap !important;
 }
 
-/* Glass surface utility */
+/* Studio Glass & Neutral Elevation Utilities (zero neon glows) */
 .lh-glass {
   background-color: var(--lh-glass);
-  backdrop-filter: blur(12px);
+  backdrop-filter: blur(16px) saturate(140%);
+  -webkit-backdrop-filter: blur(16px) saturate(140%);
+  box-shadow:
+    inset 0 1px 0 var(--lh-glass-specular),
+    0 12px 32px -8px var(--lh-shadow-md);
+}
+
+.lh-elevation-sm {
+  box-shadow:
+    inset 0 1px 0 color-mix(in srgb, var(--color-fg) 4%, transparent),
+    0 2px 8px -2px var(--lh-shadow-sm);
+}
+
+.lh-elevation-md {
+  box-shadow:
+    inset 0 1px 0 color-mix(in srgb, var(--color-fg) 5%, transparent),
+    0 12px 28px -8px var(--lh-shadow-md);
+}
+
+.lh-elevation-lg {
+  box-shadow:
+    inset 0 1px 0 color-mix(in srgb, var(--color-fg) 6%, transparent),
+    0 24px 64px -12px var(--lh-shadow-lg);
 }
 
 /* Tabular numerals helper */
@@ -134,7 +253,7 @@ dialog::backdrop {
   text-wrap: pretty;
   font-kerning: normal;
   font-feature-settings: "kern" 1, "liga" 1;
-  color: color-mix(in srgb, var(--color-fg) 92%, var(--color-surface-1));
+  color: color-mix(in srgb, var(--color-fg) 93%, var(--color-surface-1));
   overflow-wrap: break-word;
 }
 
@@ -148,11 +267,12 @@ dialog::backdrop {
 
 .lh-prose p {
   margin: 0.9em 0;
-  color: color-mix(in srgb, var(--color-fg) 92%, var(--color-surface-1));
+  color: color-mix(in srgb, var(--color-fg) 93%, var(--color-surface-1));
 }
 
 .lh-prose strong {
   color: var(--color-fg);
+  font-weight: 600;
 }
 
 .lh-prose h1 {
@@ -170,7 +290,7 @@ dialog::backdrop {
   font-size: calc(var(--lh-prose-size) * 1.1875);
   font-weight: 700;
   line-height: 1.3;
-  letter-spacing: -0.01em;
+  letter-spacing: -0.015em;
   text-wrap: balance;
   margin-top: 1.45em;
   margin-bottom: 0.5em;
@@ -181,6 +301,7 @@ dialog::backdrop {
   font-size: calc(var(--lh-prose-size) * 1.0625);
   font-weight: 600;
   line-height: 1.35;
+  letter-spacing: -0.01em;
   text-wrap: balance;
   margin-top: 1.25em;
   margin-bottom: 0.5em;
@@ -207,11 +328,16 @@ dialog::backdrop {
   line-height: var(--lh-prose-leading);
 }
 
+.lh-prose li::marker {
+  color: var(--color-fg-muted);
+}
+
 .lh-prose a {
   color: var(--color-fg);
   text-decoration: underline;
   text-underline-offset: 3px;
   text-decoration-color: color-mix(in srgb, var(--color-fg) 35%, transparent);
+  transition: text-decoration-color 150ms cubic-bezier(0.2, 0, 0, 1);
 }
 
 .lh-prose a:hover {
@@ -221,10 +347,10 @@ dialog::backdrop {
 /* Callout blockquote: full 1px border + subtle tint, never a one-sided bar */
 .lh-prose blockquote {
   margin: 1em 0;
-  padding: 0.75em 1em;
-  border-radius: 8px;
+  padding: 0.8em 1.05em;
+  border-radius: 10px;
   border: 1px solid var(--color-border-hairline);
-  background-color: color-mix(in srgb, var(--color-surface-2) 75%, transparent);
+  background-color: color-mix(in srgb, var(--color-surface-2) 78%, transparent);
   color: var(--color-fg);
 }
 
@@ -242,11 +368,11 @@ dialog::backdrop {
 
 .lh-prose :not(pre) > code {
   font-family: var(--font-mono);
-  font-size: 0.88em;
+  font-size: 0.87em;
   background-color: var(--color-surface-0);
   border: 1px solid var(--color-border-hairline);
-  padding: 0.14em 0.4em;
-  border-radius: 4px;
+  padding: 0.14em 0.42em;
+  border-radius: 5px;
   color: var(--color-fg);
 }
 
@@ -284,39 +410,73 @@ dialog::backdrop {
 
 .katex-display {
   margin: 1.1em 0;
-  padding: 0.45em 0.5em;
+  padding: 0.5em 0.6em;
   overflow-x: auto;
   overflow-y: hidden;
 }
 
-/* Custom amber range slider */
+/* Tactile amber range slider */
 .lh-slider {
   -webkit-appearance: none;
   appearance: none;
-  height: 4px;
+  height: 5px;
   border-radius: 9999px;
   background: var(--color-border-subtle);
   cursor: pointer;
+  transition: background-color 150ms cubic-bezier(0.2, 0, 0, 1);
+}
+
+.lh-slider:hover:not(:disabled) {
+  background: var(--color-border-strong);
+}
+
+.lh-slider:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
 }
 
 .lh-slider::-webkit-slider-thumb {
   -webkit-appearance: none;
   appearance: none;
-  width: 14px;
-  height: 14px;
+  width: 16px;
+  height: 16px;
   border-radius: 9999px;
   background: var(--color-amber);
   border: 2px solid var(--color-surface-1);
+  box-shadow: 0 1px 4px var(--lh-shadow-sm);
   cursor: pointer;
+  transition: transform 150ms cubic-bezier(0.2, 0, 0, 1),
+    box-shadow 150ms cubic-bezier(0.2, 0, 0, 1);
+}
+
+.lh-slider:hover:not(:disabled)::-webkit-slider-thumb {
+  transform: scale(1.1);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-amber) 22%, transparent);
+}
+
+.lh-slider:focus-visible::-webkit-slider-thumb {
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--color-amber) 32%, transparent);
 }
 
 .lh-slider::-moz-range-thumb {
-  width: 14px;
-  height: 14px;
+  width: 16px;
+  height: 16px;
   border-radius: 9999px;
   background: var(--color-amber);
   border: 2px solid var(--color-surface-1);
+  box-shadow: 0 1px 4px var(--lh-shadow-sm);
   cursor: pointer;
+  transition: transform 150ms cubic-bezier(0.2, 0, 0, 1),
+    box-shadow 150ms cubic-bezier(0.2, 0, 0, 1);
+}
+
+.lh-slider:hover:not(:disabled)::-moz-range-thumb {
+  transform: scale(1.1);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-amber) 22%, transparent);
+}
+
+.lh-slider:focus-visible::-moz-range-thumb {
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--color-amber) 32%, transparent);
 }
 
 /* Skeleton shimmer */
@@ -354,129 +514,208 @@ dialog::backdrop {
   }
 }
 
-/* ─── v0.7.0 Built-in Themes (Dark + Light) ───────────────────────────────── */
+/* ─── Built-in Themes (Dark + Light, Harmonized Tokens) ───────────────────── */
 [data-theme="light-ivory"] {
   color-scheme: light;
-  --color-surface-0: #f3f1ea;
+  --color-surface-0: #f3f0e8;
   --color-surface-1: #faf8f2;
   --color-surface-2: #ffffff;
-  --color-surface-3: #eae6dc;
-  --color-accent: #e2ddd1;
-  --color-border-hairline: rgba(20, 20, 20, 0.12);
+  --color-surface-3: #eae5da;
+  --color-accent: #e1dbc9;
+  --color-border-hairline: rgba(28, 27, 24, 0.11);
   --color-border-subtle: #dcd6c8;
-  --color-border-strong: #c8c2b4;
+  --color-border-strong: #c4bcae;
   --color-fg: #1c1b18;
   --color-fg-muted: #5c584f;
-  --color-amber: #b87a14;
+  --color-amber: #b3740e;
+  --color-success: #237a52;
+  --color-danger: #c13b46;
+  --lh-glass: color-mix(in srgb, var(--color-surface-2) 86%, transparent);
+  --lh-glass-specular: rgba(255, 255, 255, 0.7);
+  --lh-shadow-sm: rgba(28, 27, 24, 0.07);
+  --lh-shadow-md: rgba(28, 27, 24, 0.12);
+  --lh-shadow-lg: rgba(28, 27, 24, 0.2);
+  --lh-backdrop: rgba(28, 27, 24, 0.34);
 }
+
 [data-theme="catppuccin-mocha"] {
+  color-scheme: dark;
   --color-surface-0: #11111b;
   --color-surface-1: #1e1e2e;
   --color-surface-2: #242437;
   --color-surface-3: #313244;
+  --color-accent: #3b3d52;
+  --color-border-hairline: rgba(205, 214, 244, 0.09);
   --color-border-subtle: #313244;
   --color-border-strong: #45475a;
   --color-fg: #cdd6f4;
   --color-fg-muted: #9399b2;
   --color-amber: #f9e2af;
+  --color-success: #a6e3a1;
+  --color-danger: #f38ba8;
+  --lh-glass: color-mix(in srgb, var(--color-surface-2) 84%, transparent);
 }
+
 [data-theme="catppuccin-latte"] {
   color-scheme: light;
   --color-surface-0: #e6e9ef;
   --color-surface-1: #eff1f5;
   --color-surface-2: #ffffff;
   --color-surface-3: #dce0e8;
-  --color-accent: #d3d7e0;
-  --color-border-hairline: rgba(76, 79, 105, 0.14);
+  --color-accent: #cfd4df;
+  --color-border-hairline: rgba(76, 79, 105, 0.13);
   --color-border-subtle: #ccd0da;
-  --color-border-strong: #bcc0cc;
+  --color-border-strong: #acb0be;
   --color-fg: #4c4f69;
-  --color-fg-muted: #6c6f85;
-  --color-amber: #df8e1d;
+  --color-fg-muted: #64677f;
+  --color-amber: #c97b10;
+  --color-success: #2b8a3e;
+  --color-danger: #c92a49;
+  --lh-glass: color-mix(in srgb, var(--color-surface-2) 86%, transparent);
+  --lh-glass-specular: rgba(255, 255, 255, 0.72);
+  --lh-shadow-sm: rgba(76, 79, 105, 0.08);
+  --lh-shadow-md: rgba(76, 79, 105, 0.14);
+  --lh-shadow-lg: rgba(76, 79, 105, 0.22);
+  --lh-backdrop: rgba(48, 52, 70, 0.36);
 }
+
 [data-theme="rose-pine"] {
+  color-scheme: dark;
   --color-surface-0: #191724;
   --color-surface-1: #1f1d2e;
   --color-surface-2: #26233a;
   --color-surface-3: #312e47;
+  --color-accent: #3a3654;
+  --color-border-hairline: rgba(224, 222, 244, 0.09);
   --color-border-subtle: #312e47;
-  --color-border-strong: #403d52;
+  --color-border-strong: #47435e;
   --color-fg: #e0def4;
-  --color-fg-muted: #908caa;
+  --color-fg-muted: #9893b4;
   --color-amber: #f6c177;
+  --color-success: #9ccfd8;
+  --color-danger: #eb6f92;
+  --lh-glass: color-mix(in srgb, var(--color-surface-2) 84%, transparent);
 }
+
 [data-theme="rose-pine-dawn"] {
   color-scheme: light;
   --color-surface-0: #f2e9e1;
   --color-surface-1: #faf4ed;
   --color-surface-2: #fffaf3;
-  --color-surface-3: #dfdad9;
-  --color-accent: #e7dfd8;
-  --color-border-hairline: rgba(87, 82, 121, 0.14);
+  --color-surface-3: #e7dfd8;
+  --color-accent: #ddd4cb;
+  --color-border-hairline: rgba(87, 82, 121, 0.13);
   --color-border-subtle: #dfdad9;
-  --color-border-strong: #cecacd;
+  --color-border-strong: #c5bfc8;
   --color-fg: #575279;
-  --color-fg-muted: #797593;
-  --color-amber: #ea9d34;
+  --color-fg-muted: #706b8d;
+  --color-amber: #c67c1b;
+  --color-success: #286983;
+  --color-danger: #b4637a;
+  --lh-glass: color-mix(in srgb, var(--color-surface-2) 86%, transparent);
+  --lh-glass-specular: rgba(255, 255, 255, 0.72);
+  --lh-shadow-sm: rgba(87, 82, 121, 0.08);
+  --lh-shadow-md: rgba(87, 82, 121, 0.14);
+  --lh-shadow-lg: rgba(87, 82, 121, 0.22);
+  --lh-backdrop: rgba(87, 82, 121, 0.34);
 }
+
 [data-theme="gruvbox-dark"] {
+  color-scheme: dark;
   --color-surface-0: #1d2021;
   --color-surface-1: #282828;
   --color-surface-2: #32302f;
   --color-surface-3: #3c3836;
+  --color-accent: #47413d;
+  --color-border-hairline: rgba(235, 219, 178, 0.09);
   --color-border-subtle: #3c3836;
-  --color-border-strong: #504945;
+  --color-border-strong: #564e4a;
   --color-fg: #ebdbb2;
   --color-fg-muted: #a89984;
   --color-amber: #fabd2f;
+  --color-success: #b8bb26;
+  --color-danger: #fb4934;
+  --lh-glass: color-mix(in srgb, var(--color-surface-2) 84%, transparent);
 }
+
 [data-theme="gruvbox-light"] {
   color-scheme: light;
   --color-surface-0: #f2e5bc;
   --color-surface-1: #fbf1c7;
   --color-surface-2: #f9f5d7;
   --color-surface-3: #ebdbb2;
-  --color-accent: #e3d3a6;
-  --color-border-hairline: rgba(60, 56, 54, 0.14);
+  --color-accent: #e0cfa1;
+  --color-border-hairline: rgba(60, 56, 54, 0.13);
   --color-border-subtle: #d5c4a1;
-  --color-border-strong: #bdae93;
+  --color-border-strong: #b8a88b;
   --color-fg: #3c3836;
   --color-fg-muted: #665c54;
   --color-amber: #b57614;
+  --color-success: #427b58;
+  --color-danger: #9d0006;
+  --lh-glass: color-mix(in srgb, var(--color-surface-2) 88%, transparent);
+  --lh-glass-specular: rgba(255, 251, 232, 0.72);
+  --lh-shadow-sm: rgba(60, 56, 54, 0.08);
+  --lh-shadow-md: rgba(60, 56, 54, 0.14);
+  --lh-shadow-lg: rgba(60, 56, 54, 0.22);
+  --lh-backdrop: rgba(60, 56, 54, 0.36);
 }
+
 [data-theme="nord-night"] {
+  color-scheme: dark;
   --color-surface-0: #242933;
   --color-surface-1: #2e3440;
   --color-surface-2: #3b4252;
   --color-surface-3: #434c5e;
+  --color-accent: #4c566a;
+  --color-border-hairline: rgba(236, 239, 244, 0.09);
   --color-border-subtle: #434c5e;
-  --color-border-strong: #4c566a;
+  --color-border-strong: #556178;
   --color-fg: #eceff4;
-  --color-fg-muted: #9aa5b8;
+  --color-fg-muted: #a2adbf;
   --color-amber: #ebcb8b;
+  --color-success: #a3be8c;
+  --color-danger: #bf616a;
+  --lh-glass: color-mix(in srgb, var(--color-surface-2) 84%, transparent);
 }
+
 [data-theme="pastel-paper"] {
   color-scheme: light;
   --color-surface-0: #eef2f6;
   --color-surface-1: #f8fafc;
   --color-surface-2: #ffffff;
   --color-surface-3: #e2e8f0;
-  --color-accent: #dbe3ee;
-  --color-border-hairline: rgba(15, 23, 42, 0.10);
+  --color-accent: #d4dee9;
+  --color-border-hairline: rgba(15, 23, 42, 0.1);
   --color-border-subtle: #cbd5e1;
   --color-border-strong: #94a3b8;
   --color-fg: #0f172a;
   --color-fg-muted: #475569;
-  --color-amber: #d97706;
+  --color-amber: #c26a05;
+  --color-success: #15803d;
+  --color-danger: #be123c;
+  --lh-glass: color-mix(in srgb, var(--color-surface-2) 86%, transparent);
+  --lh-glass-specular: rgba(255, 255, 255, 0.78);
+  --lh-shadow-sm: rgba(15, 23, 42, 0.06);
+  --lh-shadow-md: rgba(15, 23, 42, 0.12);
+  --lh-shadow-lg: rgba(15, 23, 42, 0.2);
+  --lh-backdrop: rgba(15, 23, 42, 0.34);
 }
+
 [data-theme="tokyo-night"] {
+  color-scheme: dark;
   --color-surface-0: #16161e;
   --color-surface-1: #1a1b26;
   --color-surface-2: #24283b;
   --color-surface-3: #2f3549;
+  --color-accent: #39405a;
+  --color-border-hairline: rgba(192, 202, 245, 0.09);
   --color-border-subtle: #2f3549;
-  --color-border-strong: #414868;
+  --color-border-strong: #485175;
   --color-fg: #c0caf5;
-  --color-fg-muted: #787c99;
+  --color-fg-muted: #8c95b8;
   --color-amber: #e0af68;
+  --color-success: #9ece6a;
+  --color-danger: #f7768e;
+  --lh-glass: color-mix(in srgb, var(--color-surface-2) 84%, transparent);
 }
