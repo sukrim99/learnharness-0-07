@@ -11,6 +11,7 @@ import threading
 from typing import Any
 
 from core.graph import cascade_delete, fold_chains, fold_nodes
+from core.learner_profile import default_global_profile, sanitize_global_profile
 from core.seed_data import build_seed_bundle
 from core.settings import (
     DEFAULT_RENDER_SETTINGS,
@@ -44,6 +45,7 @@ class AppStorage:
         self.flashcards_file = self.flashcards_dir / "cards.json"
         self.settings_file = self.root / "settings.json"
         self.render_settings_file = self.root / "render-settings.json"
+        self.learner_profile_file = self.root / "learner-profile.json"
 
         self.nodes_file = self.graph_dir / "nodes.jsonl"
         self.chains_file = self.graph_dir / "chains.jsonl"
@@ -178,6 +180,27 @@ class AppStorage:
             clean = sanitize_render_settings(raw)
             self._write_json_atomic(self.render_settings_file, clean)
             return clean
+
+    # ─── Adaptive Learner Profile ─────────────────────────────────────────────
+
+    def get_learner_profile(self) -> dict[str, Any]:
+        with self._lock:
+            raw = self._read_json(self.learner_profile_file, default=None)
+            return sanitize_global_profile(raw)
+
+    def save_learner_profile(self, profile: dict[str, Any]) -> dict[str, Any]:
+        with self._lock:
+            clean = sanitize_global_profile(profile)
+            if not isinstance(profile, dict) or not str(profile.get("updatedAt") or "").strip():
+                clean["updatedAt"] = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+            self._write_json_atomic(self.learner_profile_file, clean)
+            return clean
+
+    def reset_learner_profile(self) -> dict[str, Any]:
+        with self._lock:
+            fresh = default_global_profile()
+            self._write_json_atomic(self.learner_profile_file, fresh)
+            return fresh
 
     # ─── Chats ────────────────────────────────────────────────────────────────
 

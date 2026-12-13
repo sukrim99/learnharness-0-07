@@ -1,9 +1,20 @@
-import { useEffect, useMemo, useState } from "react";
-import { CheckCircle2, Eye, Layers, Pencil, Plus, RotateCcw, Sparkles, Trash2 } from "lucide-react";
-import { ProseMarkdown } from "./ProseMarkdown";
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
+import {
+  CheckCircle2,
+  Eye,
+  Layers,
+  Loader2,
+  Pencil,
+  Plus,
+  RotateCcw,
+  Sparkles,
+} from "lucide-react";
+import { cn } from "../lib/utils";
 import type { FlashcardItem } from "../types/api";
+import { InlineConfirmDelete } from "./InlineConfirmDelete";
+import { ProseMarkdown } from "./ProseMarkdown";
 
-interface FlashcardsWorkspaceProps {
+export interface FlashcardsWorkspaceProps {
   cards: FlashcardItem[];
   onGenerateFromGraph: () => Promise<void>;
   onCreateCard: (payload: { front: string; back: string; deck?: string }) => Promise<void>;
@@ -14,10 +25,26 @@ interface FlashcardsWorkspaceProps {
 }
 
 const RATINGS: Array<{ value: 1 | 2 | 3 | 4; label: string; colorClass: string }> = [
-  { value: 1, label: "Again", colorClass: "border-danger/50 text-danger hover:bg-danger/15" },
-  { value: 2, label: "Hard", colorClass: "border-amber/50 text-amber hover:bg-amber/15" },
-  { value: 3, label: "Good", colorClass: "border-success/50 text-success hover:bg-success/15" },
-  { value: 4, label: "Easy", colorClass: "border-border-strong text-fg hover:bg-surface-3" },
+  {
+    value: 1,
+    label: "Again",
+    colorClass: "border-danger/40 text-danger hover:border-danger/70 hover:bg-danger/12",
+  },
+  {
+    value: 2,
+    label: "Hard",
+    colorClass: "border-amber/40 text-amber hover:border-amber/70 hover:bg-amber/12",
+  },
+  {
+    value: 3,
+    label: "Good",
+    colorClass: "border-success/40 text-success hover:border-success/70 hover:bg-success/12",
+  },
+  {
+    value: 4,
+    label: "Easy",
+    colorClass: "border-border-strong text-fg hover:border-fg/50 hover:bg-surface-3",
+  },
 ];
 
 export function FlashcardsWorkspace({
@@ -28,10 +55,11 @@ export function FlashcardsWorkspace({
   onUndoCard,
   onUpdateCard,
   onDeleteCard,
-}: FlashcardsWorkspaceProps) {
+}: Readonly<FlashcardsWorkspaceProps>) {
   const [selectedDeck, setSelectedDeck] = useState<string>("ALL");
   const [showBack, setShowBack] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [generating, setGenerating] = useState(false);
   const [creating, setCreating] = useState(false);
   const [editing, setEditing] = useState(false);
   const [editFront, setEditFront] = useState("");
@@ -58,27 +86,33 @@ export function FlashcardsWorkspace({
   const currentCard = dueCards[0] ?? null;
 
   const handleGenerate = async () => {
+    if (busy) return;
     setBusy(true);
+    setGenerating(true);
     try {
       await onGenerateFromGraph();
     } finally {
+      setGenerating(false);
       setBusy(false);
     }
   };
 
-  const handleReview = async (rating: 1 | 2 | 3 | 4) => {
-    if (!currentCard || busy) return;
-    const reviewedId = currentCard.id;
-    setBusy(true);
-    try {
-      await onReviewCard(reviewedId, rating);
-      setLastReviewedId(reviewedId);
-      setShowBack(false);
-      setEditing(false);
-    } finally {
-      setBusy(false);
-    }
-  };
+  const handleReview = useCallback(
+    async (rating: 1 | 2 | 3 | 4) => {
+      if (!currentCard || busy) return;
+      const reviewedId = currentCard.id;
+      setBusy(true);
+      try {
+        await onReviewCard(reviewedId, rating);
+        setLastReviewedId(reviewedId);
+        setShowBack(false);
+        setEditing(false);
+      } finally {
+        setBusy(false);
+      }
+    },
+    [busy, currentCard, onReviewCard]
+  );
 
   const handleUndo = async () => {
     if (!lastReviewedId || !onUndoCard || busy) return;
@@ -99,7 +133,7 @@ export function FlashcardsWorkspace({
     setEditing(true);
   };
 
-  const handleSaveEdit = async (e: React.FormEvent) => {
+  const handleSaveEdit = async (e: FormEvent) => {
     e.preventDefault();
     if (!currentCard || !onUpdateCard || !editFront.trim() || !editBack.trim() || busy) return;
     setBusy(true);
@@ -136,9 +170,9 @@ export function FlashcardsWorkspace({
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [currentCard, creating, editing, showBack, busy]);
+  }, [currentCard, creating, editing, showBack, busy, handleReview]);
 
-  const handleCreate = async (e: React.FormEvent) => {
+  const handleCreate = async (e: FormEvent) => {
     e.preventDefault();
     if (!frontInput.trim() || !backInput.trim() || busy) return;
     setBusy(true);
@@ -157,27 +191,33 @@ export function FlashcardsWorkspace({
   };
 
   return (
-    <div className="flex h-full flex-col bg-surface-1">
-      <header className="flex h-13 shrink-0 items-center justify-between gap-3 border-b border-border-hairline bg-surface-0/85 px-5 backdrop-blur-md">
-        <div className="flex items-center gap-3">
-          <Layers className="h-4 w-4 text-amber" strokeWidth={1.75} />
-          <h1 className="text-[15px] font-semibold text-fg">Flashcards (FSRS-6)</h1>
-          <span className="rounded-sm bg-surface-2 px-2 py-0.5 font-mono text-[11px] tabular-nums text-fg-muted">
+    <div className="flex h-full min-w-0 flex-1 flex-col overflow-hidden bg-surface-1">
+      {/* Sticky Glass Header */}
+      <header className="lh-glass flex min-h-14 shrink-0 flex-wrap items-center justify-between gap-3 border-b border-border-hairline px-5 py-2">
+        <div className="flex flex-wrap items-center gap-2.5">
+          <div className="flex items-center gap-2">
+            <Layers className="h-4 w-4 text-amber" strokeWidth={1.75} aria-hidden="true" />
+            <h1 className="text-[15.5px] font-bold tracking-tight text-fg">Flashcards</h1>
+          </div>
+          <span className="rounded-full border border-amber/25 bg-amber/10 px-2 py-0.5 font-mono text-[10.5px] font-medium text-amber">
+            FSRS-6
+          </span>
+          <span className="rounded-full border border-border-hairline bg-surface-2 px-2.5 py-0.5 font-mono text-[11px] text-fg-muted tabular-nums">
             {dueCards.length} due · {filtered.length} total
           </span>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           {lastReviewedId && onUndoCard ? (
             <button
               type="button"
               disabled={busy}
               onClick={() => void handleUndo()}
-              className="inline-flex h-8 items-center gap-1.5 rounded-md border border-border-hairline bg-surface-2 px-2.5 text-[12px] font-medium text-fg hover:bg-surface-3 disabled:opacity-45"
+              className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-border-hairline bg-surface-2 px-2.5 text-[12px] font-medium text-fg transition-colors hover:border-border-strong hover:bg-surface-3 disabled:opacity-45"
               title="Undo last rating"
             >
-              <RotateCcw className="h-3.5 w-3.5" strokeWidth={1.75} />
-              Undo
+              <RotateCcw className="h-3.5 w-3.5" strokeWidth={1.75} aria-hidden="true" />
+              <span>Undo</span>
             </button>
           ) : null}
 
@@ -189,7 +229,7 @@ export function FlashcardsWorkspace({
               setShowBack(false);
               setEditing(false);
             }}
-            className="h-8 rounded-md border border-border-hairline bg-surface-2 px-2.5 text-[12px] text-fg"
+            className="h-8 rounded-lg border border-border-hairline bg-surface-0 px-2.5 text-[12px] text-fg transition-colors hover:border-border-strong focus:border-amber/60 focus:outline-none"
           >
             <option value="ALL">All decks</option>
             {decks.map((d) => (
@@ -201,131 +241,188 @@ export function FlashcardsWorkspace({
 
           <button
             type="button"
+            aria-pressed={creating}
             onClick={() => setCreating((v) => !v)}
-            className="inline-flex h-8 items-center gap-1.5 rounded-md border border-border-hairline bg-surface-2 px-3 text-[12px] font-medium text-fg hover:bg-surface-3"
+            className={cn(
+              "inline-flex h-8 items-center gap-1.5 rounded-lg border px-3 text-[12px] font-medium transition-colors",
+              creating
+                ? "border-amber/50 bg-amber/12 text-fg"
+                : "border-border-hairline bg-surface-2 text-fg hover:border-border-strong hover:bg-surface-3"
+            )}
           >
-            <Plus className="h-3.5 w-3.5" strokeWidth={1.75} />
-            New Card
+            <Plus className="h-3.5 w-3.5" strokeWidth={1.75} aria-hidden="true" />
+            <span>New Card</span>
           </button>
 
           <button
             type="button"
             disabled={busy}
             onClick={() => void handleGenerate()}
-            className="inline-flex h-8 items-center gap-1.5 rounded-md bg-fg px-3 text-[12px] font-medium text-surface-1 hover:bg-white disabled:opacity-45"
+            className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-fg px-3.5 text-[12px] font-semibold text-surface-1 transition-colors hover:bg-fg/90 disabled:cursor-not-allowed disabled:opacity-45"
           >
-            <Sparkles className="h-3.5 w-3.5" strokeWidth={1.75} />
-            Generate from Graph
+            {generating ? (
+              <Loader2 className="h-3.5 w-3.5 animate-spin" strokeWidth={2} aria-hidden="true" />
+            ) : (
+              <Sparkles className="h-3.5 w-3.5" strokeWidth={1.75} aria-hidden="true" />
+            )}
+            <span>{generating ? "Generating…" : "Generate from Graph"}</span>
           </button>
         </div>
       </header>
 
-      <div className="flex-1 overflow-y-auto px-5 py-6">
-        <div className="mx-auto max-w-[68ch] space-y-5">
-          {creating && (
+      {/* Main Study Canvas */}
+      <div className="min-h-0 flex-1 overflow-y-auto px-6 py-8">
+        <div className="mx-auto max-w-[68ch] space-y-6 pb-10">
+          {creating ? (
             <form
               onSubmit={(e) => void handleCreate(e)}
-              className="space-y-3 rounded-lg border border-border-strong bg-surface-2 p-4"
+              className="lh-elevation-sm space-y-4 rounded-2xl border border-border-strong/75 bg-surface-2 p-6"
             >
-              <div className="flex items-center justify-between">
-                <span className="text-[13px] font-semibold text-fg">Create Flashcard</span>
-                <input
-                  type="text"
-                  value={deckInput}
-                  onChange={(e) => setDeckInput(e.target.value)}
-                  placeholder="Deck name"
-                  className="h-7 w-44 rounded-md border border-border-hairline bg-surface-0 px-2 text-[12px] text-fg"
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <h2 className="text-[14px] font-semibold text-fg">Create Flashcard</h2>
+                <div className="flex items-center gap-2">
+                  <label htmlFor="fc-deck-input" className="font-mono text-[11px] text-fg-muted">
+                    DECK
+                  </label>
+                  <input
+                    id="fc-deck-input"
+                    type="text"
+                    value={deckInput}
+                    onChange={(e) => setDeckInput(e.target.value)}
+                    placeholder="Deck name"
+                    className="h-8 w-44 rounded-lg border border-border-hairline bg-surface-0 px-2.5 text-[12px] text-fg placeholder:text-fg-muted transition-colors focus:border-amber/60 focus:outline-none"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label
+                  htmlFor="fc-front-input"
+                  className="mb-1.5 block font-mono text-[11px] font-medium text-fg-muted"
+                >
+                  FRONT PROMPT
+                </label>
+                <textarea
+                  id="fc-front-input"
+                  rows={2}
+                  value={frontInput}
+                  onChange={(e) => setFrontInput(e.target.value)}
+                  placeholder="Question or concept prompt…"
+                  className="w-full resize-y rounded-xl border border-border-hairline bg-surface-0 px-3.5 py-2.5 text-[13.5px] leading-relaxed text-fg placeholder:text-fg-muted transition-colors focus:border-amber/60 focus:outline-none"
                 />
               </div>
-              <textarea
-                rows={2}
-                value={frontInput}
-                onChange={(e) => setFrontInput(e.target.value)}
-                placeholder="Front (question or concept prompt)..."
-                className="w-full rounded-md border border-border-hairline bg-surface-0 p-2.5 text-[13px] text-fg"
-              />
-              <textarea
-                rows={3}
-                value={backInput}
-                onChange={(e) => setBackInput(e.target.value)}
-                placeholder="Back (concise proposition or derivation)..."
-                className="w-full rounded-md border border-border-hairline bg-surface-0 p-2.5 text-[13px] text-fg"
-              />
-              <div className="flex justify-end gap-2">
+
+              <div>
+                <label
+                  htmlFor="fc-back-input"
+                  className="mb-1.5 block font-mono text-[11px] font-medium text-fg-muted"
+                >
+                  BACK ANSWER
+                </label>
+                <textarea
+                  id="fc-back-input"
+                  rows={3}
+                  value={backInput}
+                  onChange={(e) => setBackInput(e.target.value)}
+                  placeholder="Concise proposition, intuition, or derivation…"
+                  className="w-full resize-y rounded-xl border border-border-hairline bg-surface-0 px-3.5 py-2.5 text-[13.5px] leading-relaxed text-fg placeholder:text-fg-muted transition-colors focus:border-amber/60 focus:outline-none"
+                />
+              </div>
+
+              <div className="flex justify-end gap-2 pt-1">
                 <button
                   type="button"
                   onClick={() => setCreating(false)}
-                  className="h-8 rounded-md border border-border-hairline px-3 text-[12px] text-fg-muted hover:text-fg"
+                  className="inline-flex h-8 items-center rounded-lg border border-border-hairline px-3.5 text-[12px] font-medium text-fg-muted transition-colors hover:bg-surface-3 hover:text-fg"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
                   disabled={busy || !frontInput.trim() || !backInput.trim()}
-                  className="h-8 rounded-md bg-amber px-3 text-[12px] font-medium text-surface-1 disabled:opacity-45"
+                  className="inline-flex h-8 items-center rounded-lg bg-amber px-4 text-[12px] font-semibold text-surface-1 transition-colors hover:bg-amber/90 disabled:cursor-not-allowed disabled:opacity-45"
                 >
                   Save Card
                 </button>
               </div>
             </form>
-          )}
+          ) : null}
 
           {currentCard ? (
-            <div className="rounded-lg border border-border-hairline bg-surface-2 p-6">
-              <div className="mb-4 flex items-center justify-between text-[12px] text-fg-muted">
-                <span className="rounded-sm bg-surface-3 px-2 py-0.5 font-mono text-[11px] text-fg">
+            <div className="lh-elevation-sm rounded-2xl border border-border-hairline bg-surface-2 p-7">
+              {/* Card Meta Header */}
+              <div className="mb-5 flex flex-wrap items-center justify-between gap-3 border-b border-border-hairline pb-4 text-[12px] text-fg-muted">
+                <span className="rounded-full border border-border-hairline bg-surface-3 px-2.5 py-0.5 font-mono text-[11px] font-medium text-fg">
                   {currentCard.deck}
                 </span>
-                <div className="flex items-center gap-3 font-mono text-[11px] tabular-nums">
-                  <span>state: {currentCard.state}</span>
-                  <span>reps: {currentCard.reps}</span>
+                <div className="flex items-center gap-2 font-mono text-[11px] tabular-nums">
+                  <span className="rounded-md bg-surface-1 px-2 py-0.5 text-fg-muted">
+                    {currentCard.state}
+                  </span>
+                  <span className="rounded-md bg-surface-1 px-2 py-0.5 text-fg-muted">
+                    {currentCard.reps} reps
+                  </span>
                   {onUpdateCard ? (
                     <button
                       type="button"
                       aria-label="Edit flashcard"
                       onClick={startEdit}
-                      className="rounded p-1 text-fg-muted hover:bg-surface-3 hover:text-fg"
+                      className="inline-flex h-7 w-7 items-center justify-center rounded-md text-fg-muted transition-colors hover:bg-surface-3 hover:text-fg"
                     >
-                      <Pencil className="h-3.5 w-3.5" strokeWidth={1.75} />
+                      <Pencil className="h-3.5 w-3.5" strokeWidth={1.75} aria-hidden="true" />
                     </button>
                   ) : null}
-                  <button
-                    type="button"
-                    aria-label="Delete flashcard"
-                    onClick={() => void onDeleteCard(currentCard.id)}
-                    className="rounded p-1 text-fg-muted hover:bg-danger/15 hover:text-danger"
-                  >
-                    <Trash2 className="h-3.5 w-3.5" strokeWidth={1.75} />
-                  </button>
+                  <InlineConfirmDelete
+                    label="flashcard"
+                    onConfirm={() => void onDeleteCard(currentCard.id)}
+                  />
                 </div>
               </div>
 
               {editing ? (
-                <form onSubmit={(e) => void handleSaveEdit(e)} className="space-y-3">
-                  <textarea
-                    rows={2}
-                    value={editFront}
-                    onChange={(e) => setEditFront(e.target.value)}
-                    className="w-full rounded-md border border-border-hairline bg-surface-0 p-2.5 text-[13px] text-fg"
-                  />
-                  <textarea
-                    rows={3}
-                    value={editBack}
-                    onChange={(e) => setEditBack(e.target.value)}
-                    className="w-full rounded-md border border-border-hairline bg-surface-0 p-2.5 text-[13px] text-fg"
-                  />
-                  <div className="flex justify-end gap-2">
+                <form onSubmit={(e) => void handleSaveEdit(e)} className="space-y-4">
+                  <div>
+                    <label
+                      htmlFor="fc-edit-front"
+                      className="mb-1.5 block font-mono text-[11px] font-medium text-fg-muted"
+                    >
+                      FRONT PROMPT
+                    </label>
+                    <textarea
+                      id="fc-edit-front"
+                      rows={2}
+                      value={editFront}
+                      onChange={(e) => setEditFront(e.target.value)}
+                      className="w-full resize-y rounded-xl border border-border-hairline bg-surface-0 px-3.5 py-2.5 text-[13.5px] leading-relaxed text-fg transition-colors focus:border-amber/60 focus:outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label
+                      htmlFor="fc-edit-back"
+                      className="mb-1.5 block font-mono text-[11px] font-medium text-fg-muted"
+                    >
+                      BACK ANSWER
+                    </label>
+                    <textarea
+                      id="fc-edit-back"
+                      rows={3}
+                      value={editBack}
+                      onChange={(e) => setEditBack(e.target.value)}
+                      className="w-full resize-y rounded-xl border border-border-hairline bg-surface-0 px-3.5 py-2.5 text-[13.5px] leading-relaxed text-fg transition-colors focus:border-amber/60 focus:outline-none"
+                    />
+                  </div>
+                  <div className="flex justify-end gap-2 pt-1">
                     <button
                       type="button"
                       onClick={() => setEditing(false)}
-                      className="h-8 rounded-md border border-border-hairline px-3 text-[12px] text-fg-muted hover:text-fg"
+                      className="inline-flex h-8 items-center rounded-lg border border-border-hairline px-3.5 text-[12px] font-medium text-fg-muted transition-colors hover:bg-surface-3 hover:text-fg"
                     >
                       Cancel
                     </button>
                     <button
                       type="submit"
                       disabled={busy || !editFront.trim() || !editBack.trim()}
-                      className="h-8 rounded-md bg-amber px-3 text-[12px] font-medium text-surface-1 disabled:opacity-45"
+                      className="inline-flex h-8 items-center rounded-lg bg-amber px-4 text-[12px] font-semibold text-surface-1 transition-colors hover:bg-amber/90 disabled:cursor-not-allowed disabled:opacity-45"
                     >
                       Save Changes
                     </button>
@@ -333,77 +430,106 @@ export function FlashcardsWorkspace({
                 </form>
               ) : (
                 <>
-                  <div className="min-h-[84px] text-[15px] text-fg">
+                  {/* Generous Prompt Presentation */}
+                  <div className="flex min-h-[110px] flex-col justify-center py-2 text-fg">
                     <ProseMarkdown content={currentCard.front} />
                   </div>
 
                   {showBack ? (
-                    <div className="mt-5 border-t border-border-hairline pt-5">
-                      <div className="mb-2 font-mono text-[11px] uppercase tracking-wider text-fg-muted">
+                    <div className="mt-6 border-t border-border-hairline pt-6">
+                      <div className="mb-2.5 font-mono text-[11px] font-semibold tracking-wider text-fg-muted uppercase">
                         Answer
                       </div>
-                      <div className="text-[15px] text-fg">
+                      <div className="text-fg">
                         <ProseMarkdown content={currentCard.back} />
                       </div>
 
-                      <div className="mt-6 grid grid-cols-4 gap-2">
+                      {/* 4-Button FSRS Rating Dock */}
+                      <div className="mt-7 grid grid-cols-2 gap-2.5 sm:grid-cols-4">
                         {RATINGS.map((r) => (
                           <button
                             key={r.value}
                             type="button"
                             disabled={busy}
                             onClick={() => void handleReview(r.value)}
-                            className={`flex flex-col items-center rounded-md border bg-surface-1 px-2 py-2.5 text-[12px] font-medium transition-colors ${r.colorClass}`}
+                            className={cn(
+                              "flex flex-col items-center justify-center gap-1 rounded-xl border bg-surface-1 px-3 py-3 text-[12.5px] font-semibold transition-all duration-150 hover:-translate-y-[0.5px] disabled:cursor-not-allowed disabled:opacity-45",
+                              r.colorClass
+                            )}
                           >
-                            <span>
-                              <span className="mr-1 font-mono text-[10px] opacity-65">[{r.value}]</span>
-                              {r.label}
+                            <span className="inline-flex items-center gap-1.5">
+                              <kbd className="inline-flex h-5 min-w-5 items-center justify-center rounded border border-current/25 bg-current/10 px-1 font-mono text-[10px] font-semibold tabular-nums">
+                                {r.value}
+                              </kbd>
+                              <span>{r.label}</span>
                             </span>
-                            <span className="mt-0.5 font-mono text-[11px] tabular-nums opacity-80">
+                            <span className="font-mono text-[11.5px] font-medium tabular-nums opacity-85">
                               {currentCard.intervalPreviews?.[String(r.value)] ?? "—"}
                             </span>
                           </button>
                         ))}
                       </div>
-                      <p className="mt-2.5 text-center font-mono text-[11px] text-fg-muted">
-                        Keys [1]–[4] to rate
+                      <p className="mt-3 text-center font-mono text-[11px] text-fg-muted">
+                        Press 1–4 to rate recall
                       </p>
                     </div>
                   ) : (
-                    <div className="mt-6 flex flex-col items-center gap-2">
+                    <div className="mt-6 flex flex-col items-center gap-2.5 border-t border-border-hairline pt-6">
                       <button
                         type="button"
                         onClick={() => setShowBack(true)}
-                        className="inline-flex h-9 items-center gap-2 rounded-md bg-fg px-5 text-[13px] font-medium text-surface-1 hover:bg-white"
+                        className="inline-flex h-10 items-center gap-2.5 rounded-xl bg-fg px-5 text-[13px] font-semibold text-surface-1 transition-colors hover:bg-fg/90"
                       >
-                        <Eye className="h-4 w-4" strokeWidth={1.75} />
-                        Reveal Answer
+                        <Eye className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
+                        <span>Reveal Answer</span>
+                        <kbd className="rounded border border-surface-1/25 bg-surface-1/15 px-1.5 py-0.5 font-mono text-[10.5px] font-medium text-surface-1/90">
+                          Space
+                        </kbd>
                       </button>
-                      <span className="font-mono text-[11px] text-fg-muted">Press Space to reveal</span>
                     </div>
                   )}
                 </>
               )}
             </div>
           ) : (
-            <div className="rounded-lg border border-border-hairline bg-surface-2 p-8 text-center">
-              <CheckCircle2 className="mx-auto mb-3 h-8 w-8 text-success" strokeWidth={1.75} />
-              <p className="text-[14px] font-medium text-fg">
+            <div className="rounded-2xl border border-border-hairline bg-surface-2 p-10 text-center">
+              <div
+                className={cn(
+                  "mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-2xl border",
+                  filtered.length === 0
+                    ? "border-amber/25 bg-amber/10"
+                    : "border-success/25 bg-success/10"
+                )}
+              >
+                {filtered.length === 0 ? (
+                  <Layers className="h-6 w-6 text-amber" strokeWidth={1.75} aria-hidden="true" />
+                ) : (
+                  <CheckCircle2 className="h-6 w-6 text-success" strokeWidth={1.75} aria-hidden="true" />
+                )}
+              </div>
+              <h2 className="text-[16px] font-semibold tracking-tight text-fg">
+                {filtered.length === 0 ? "No flashcards in this deck yet" : "All caught up for now"}
+              </h2>
+              <p className="mx-auto mt-1.5 max-w-[46ch] text-[13.5px] leading-relaxed text-fg-muted">
                 {filtered.length === 0
-                  ? "No flashcards yet. Generate cards from your Knowledge Graph or add one manually."
-                  : "All due cards reviewed! Zero LLM calls were used during review."}
+                  ? "Generate active-recall cards directly from your Knowledge Graph or create a custom card above."
+                  : "All due cards have been reviewed using local FSRS-6 scheduling with zero LLM calls."}
               </p>
-              {filtered.length === 0 && (
+              {filtered.length === 0 ? (
                 <button
                   type="button"
                   disabled={busy}
                   onClick={() => void handleGenerate()}
-                  className="mt-4 inline-flex h-9 items-center gap-2 rounded-md bg-amber px-4 text-[13px] font-medium text-surface-1"
+                  className="mt-5 inline-flex h-9 items-center gap-2 rounded-lg bg-amber px-4 text-[13px] font-semibold text-surface-1 transition-colors hover:bg-amber/90 disabled:cursor-not-allowed disabled:opacity-45"
                 >
-                  <Sparkles className="h-4 w-4" strokeWidth={1.75} />
-                  Generate Starter Deck from Graph
+                  {generating ? (
+                    <Loader2 className="h-4 w-4 animate-spin" strokeWidth={2} aria-hidden="true" />
+                  ) : (
+                    <Sparkles className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
+                  )}
+                  <span>{generating ? "Generating…" : "Generate Starter Deck from Graph"}</span>
                 </button>
-              )}
+              ) : null}
             </div>
           )}
         </div>

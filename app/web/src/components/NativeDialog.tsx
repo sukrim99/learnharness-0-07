@@ -1,13 +1,13 @@
 import { useEffect, useRef, type ReactNode } from "react";
 import { cn } from "../lib/utils";
 
-interface NativeDialogProps {
-  open: boolean;
-  onClose: () => void;
-  ariaLabelledBy?: string;
-  ariaLabel?: string;
-  className?: string;
-  children: ReactNode;
+export interface NativeDialogProps {
+  readonly open: boolean;
+  readonly onClose: () => void;
+  readonly ariaLabelledBy?: string;
+  readonly ariaLabel?: string;
+  readonly className?: string;
+  readonly children: ReactNode;
 }
 
 export function NativeDialog({
@@ -17,7 +17,7 @@ export function NativeDialog({
   ariaLabel,
   className,
   children,
-}: NativeDialogProps) {
+}: Readonly<NativeDialogProps>) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
@@ -85,7 +85,7 @@ export function NativeDialog({
       aria-labelledby={ariaLabelledBy}
       aria-label={ariaLabel}
       className={cn(
-        "m-auto rounded-xl border border-border-strong bg-surface-2 text-fg shadow-[0_12px_32px_rgba(0,0,0,0.55)]",
+        "lh-elevation-lg m-auto rounded-2xl border border-border-strong/80 bg-surface-2 text-fg outline-none",
         className
       )}
     >

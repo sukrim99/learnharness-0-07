@@ -129,11 +129,24 @@ class TestLearnHarnessServerAPI(unittest.TestCase):
             )
 
         with mock.patch("engine.agy_client.run_prompt_stream", side_effect=fake_stream):
-            st, created = self._json("POST", "/api/chats", {"topic": "Linear Independence", "effort": "high"})
+            events_seen: list[tuple[str, dict, bool]] = []
+            orig_publish = self.server.broker.publish
+
+            def spy_publish(event_name: str, data: dict) -> None:
+                if event_name == "chat_updated":
+                    cid_evt = data.get("chatId")
+                    running = self.orchestrator.is_turn_running(cid_evt) if cid_evt else False
+                    events_seen.append((event_name, data, running))
+                orig_publish(event_name, data)
+
+            with mock.patch.object(self.server.broker, "publish", side_effect=spy_publish):
+                st, created = self._json("POST", "/api/chats", {"topic": "Linear Independence", "effort": "high"})
             self.assertEqual(st, 201)
+            self.assertTrue(created.get("isRunning"))
             chat = created["chat"]
             cid = chat["id"]
             self.assertEqual(chat["title"], "Linear Independence")
+            self.assertTrue(any(ev[1].get("chatId") == cid and ev[2] is True for ev in events_seen))
 
             # Wait for background turn to finish
             deadline = time.monotonic() + 3.0
@@ -222,15 +235,28 @@ class TestLearnHarnessServerAPI(unittest.TestCase):
             return agy_client.AgyTurnResult(ok=True, response="Well reasoned!", conversation_id="conv_existing")
 
         with mock.patch("engine.agy_client.run_prompt_stream", side_effect=fake_stream):
-            st, resp = self._json(
-                "POST",
-                "/api/chats/chat_quiz1/answer",
-                {
-                    "toolCallId": "call_q1",
-                    "verdict": {"verdict": "correct", "selected": ["4"], "confidence": 90, "thinking": "Basic sum"},
-                },
-            )
+            events_seen: list[tuple[str, dict, bool]] = []
+            orig_publish = self.server.broker.publish
+
+            def spy_publish(event_name: str, data: dict) -> None:
+                if event_name == "chat_updated":
+                    cid_evt = data.get("chatId")
+                    running = self.orchestrator.is_turn_running(cid_evt) if cid_evt else False
+                    events_seen.append((event_name, data, running))
+                orig_publish(event_name, data)
+
+            with mock.patch.object(self.server.broker, "publish", side_effect=spy_publish):
+                st, resp = self._json(
+                    "POST",
+                    "/api/chats/chat_quiz1/answer",
+                    {
+                        "toolCallId": "call_q1",
+                        "verdict": {"verdict": "correct", "selected": ["4"], "confidence": 90, "thinking": "Basic sum"},
+                    },
+                )
             self.assertEqual(st, 200)
+            self.assertTrue(resp.get("isRunning"))
+            self.assertTrue(any(ev[1].get("chatId") == "chat_quiz1" and ev[2] is True for ev in events_seen))
             # Tool part immediately saved as output-available
             quiz_part = resp["chat"]["messages"][1]["parts"][1]
             self.assertEqual(quiz_part["state"], "output-available")

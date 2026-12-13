@@ -1,0 +1,38 @@
+{
+  "mcpServers": {
+    "lh-codegraph": {
+      "command": "codegraph",
+      "args": ["serve", "--mcp"],
+      "cwd": "D:\\CODE-REPO\\learn-harnes-0-07"
+    },
+    "lh-chrome-devtools": {
+      "command": "npx.cmd",
+      "args": [
+        "-y",
+        "chrome-devtools-mcp@latest",
+        "--isolated",
+        "--no-usage-statistics"
+      ]
+    },
+    "lh-context7": {
+      "command": "npx.cmd",
+      "args": ["-y", "@upstash/context7-mcp@latest"]
+    },
+    "lh-pdf-docling": {
+      "command": "uvx",
+      "args": ["--from", "docling-mcp>=0.1.0", "docling-mcp-server"]
+    },
+    "lh-obsidian-vault": {
+      "command": "uvx",
+      "args": ["--from", "trsdn-obsidian-mcp>=0.1.0", "obsidian-mcp"],
+      "env": {
+        "OBSIDIAN_VAULT_PATH": "${LH_OBSIDIAN_VAULT_PATH}",
+        "OBSIDIAN_READ_ONLY": "${LH_OBSIDIAN_READ_ONLY}"
+      }
+    },
+    "lh-fetch-docs": {
+      "command": "uvx",
+      "args": ["mcp-server-fetch>=0.6.0"]
+    }
+  }
+}

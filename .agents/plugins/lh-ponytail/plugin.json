@@ -1,0 +1,20 @@
+{
+  "$schema": "https://antigravity.google/schemas/v1/plugin.json",
+  "name": "lh-ponytail",
+  "displayName": "LearnHarness Ponytail",
+  "description": "Project-local Ponytail discipline for LearnHarness: smallest complete change, YAGNI rigor, review, audit, debt, and gain workflows.",
+  "version": "5.3.3",
+  "logo": "./assets/logo.svg",
+  "keywords": [
+    "ponytail",
+    "yagni",
+    "code-review",
+    "audit",
+    "learnharness"
+  ],
+  "author": {
+    "name": "DietrichGebert"
+  },
+  "repository": "https://github.com/DietrichGebert/ponytail",
+  "license": "MIT"
+}

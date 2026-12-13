@@ -1,4 +1,5 @@
 import type {
+  AdaptivePreset,
   AgyModel,
   AgyUsageRow,
   AskQuestionVerdict,
@@ -7,6 +8,9 @@ import type {
   CodeGraphExploreResponse,
   CodeGraphStatusResponse,
   FlashcardItem,
+  LearnerProfile,
+  LearnerProfileDimensions,
+  MicroFeedbackType,
   ObsidianExportBundle,
   PromptsPayload,
   SideThreadEntry,
@@ -277,6 +281,28 @@ export const api = {
   // Obsidian Export & Folders (v0.7.0)
   exportGraphMarkdown: () => requestJson<ObsidianExportBundle>("/api/graph/export-markdown"),
   getFolders: () => requestJson<{ folders: string[] }>("/api/folders"),
+
+  // Learner Profile & Adaptive Tone (v0.7.0)
+  getLearnerProfile: () => requestJson<{ profile: LearnerProfile }>("/api/learner-profile"),
+
+  patchLearnerProfile: (payload: {
+    chatId?: string;
+    preset?: AdaptivePreset;
+    microFeedback?: MicroFeedbackType;
+    autoAdapt?: boolean;
+    dimensions?: Partial<LearnerProfileDimensions>;
+    explicitOverrides?: Record<string, unknown>;
+  }) =>
+    requestJson<{ profile: LearnerProfile; chat?: ChatSession }>("/api/learner-profile", {
+      method: "PATCH",
+      body: JSON.stringify(payload),
+    }),
+
+  resetLearnerProfile: () =>
+    requestJson<{ profile: LearnerProfile }>("/api/learner-profile/reset", {
+      method: "POST",
+      body: JSON.stringify({}),
+    }),
 
   // Native pickers (with browser fallback handling in UI)
   pickFolder: () =>

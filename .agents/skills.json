@@ -1,0 +1,40 @@
+{
+  "entries": [
+    {
+      "path": ".agents/plugins/lh-superpowers/skills",
+      "exclude": [
+        "systematic-debugging",
+        "verification-before-completion"
+      ]
+    },
+    {
+      "path": ".agents/plugins/lh-ponytail/skills"
+    }
+  ],
+  "exclude": [
+    "agent-reach",
+    "ai-debt-detector",
+    "ai-memory",
+    "anggi-writing-solving-style",
+    "awesome-design-md",
+    "backend-architect",
+    "design-suite",
+    "design-taste-frontend",
+    "devapps-swarm",
+    "docling-pdf-extractor",
+    "freellmapi-router",
+    "frontend-developer",
+    "graphify",
+    "modern-web-guidance",
+    "parallel-debugging",
+    "playwright-cli",
+    "prompt-master",
+    "python-pro",
+    "search-specialist",
+    "security-auditor",
+    "session-guard",
+    "ui-ux-pro-max",
+    "uv-package-manager",
+    "windows-device-diagnostics"
+  ]
+}
