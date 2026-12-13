@@ -1,0 +1,39 @@
+{
+  "entries": [
+    {
+      "path": ".agents/plugins/learnharness-ops"
+    },
+    {
+      "path": ".agents/plugins/lh-superpowers"
+    },
+    {
+      "path": ".agents/plugins/lh-ponytail"
+    },
+    {
+      "path": ".agents/plugins/impeccable"
+    }
+  ],
+  "exclude": [
+    "agent-skills",
+    "antigravity-specialist",
+    "chemistry",
+    "chrome-devtools",
+    "gdocs",
+    "gdrive",
+    "genomics",
+    "graphify",
+    "gridcraft",
+    "gsheets",
+    "gslides",
+    "leader-router",
+    "pdfcraft",
+    "ponytail",
+    "research-first-architect",
+    "rtk",
+    "science-overview",
+    "scientific-literature",
+    "structural-biology",
+    "superpowers",
+    "task-observer"
+  ]
+}

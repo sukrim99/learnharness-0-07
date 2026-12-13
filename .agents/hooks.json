@@ -1,0 +1,36 @@
+{
+  "lh-isolation-guard": {
+    "enabled": true,
+    "PreToolUse": [
+      {
+        "matcher": "^(write_file|write_to_file|edit_file|replace_file_content|multi_replace_file_content|run_command)$",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "plugins\\learnharness-ops\\scripts\\run_guard.cmd --event PreToolUse",
+            "timeout": 15
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "^(write_file|write_to_file|edit_file|replace_file_content|multi_replace_file_content)$",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "plugins\\learnharness-ops\\scripts\\run_guard.cmd --event PostToolUse",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "type": "command",
+        "command": "plugins\\learnharness-ops\\scripts\\run_guard.cmd --event Stop",
+        "timeout": 10
+      }
+    ]
+  }
+}

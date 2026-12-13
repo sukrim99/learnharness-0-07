@@ -9,6 +9,7 @@ import re
 import shutil
 import subprocess
 import sys
+from typing import Any
 
 
 _ANSI_RE = re.compile(r"\x1b\[[0-9;]*[mK]")
@@ -30,6 +31,19 @@ class CodeGraphResult:
 
 def _win_no_window_flags() -> int:
     return getattr(subprocess, "CREATE_NO_WINDOW", 0) if sys.platform == "win32" else 0
+
+
+def _win_subprocess_kwargs() -> dict[str, Any]:
+    """Return Windows subprocess kwargs that suppress transient console windows."""
+    if sys.platform != "win32":
+        return {}
+    si = subprocess.STARTUPINFO()
+    si.dwFlags |= subprocess.STARTF_USESHOWWINDOW
+    si.wShowWindow = subprocess.SW_HIDE
+    return {
+        "creationflags": getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        "startupinfo": si,
+    }
 
 
 def find_codegraph_binary() -> str | None:
@@ -74,12 +88,13 @@ def _run_cg(args: list[str], repo_path: str, timeout: int = 30) -> tuple[int, st
     res = subprocess.run(
         [binary, *args],
         cwd=repo_path,
+        stdin=subprocess.DEVNULL,
         capture_output=True,
         text=True,
         encoding="utf-8",
         errors="replace",
         timeout=timeout,
-        creationflags=_win_no_window_flags(),
+        **_win_subprocess_kwargs(),
     )
     return res.returncode, _strip_ansi(res.stdout), _strip_ansi(res.stderr)
 

@@ -1,0 +1,27 @@
+{
+  "theme": {
+    "colors": {
+      "surface-0": "#0c0d0f",
+      "surface-1": "#111215",
+      "surface-2": "#181a1f",
+      "surface-3": "#22252c",
+      "accent": "#2a2e37",
+      "fg": "#eceef2",
+      "fg-muted": "#949aa6",
+      "amber": "#e8b84b",
+      "success": "#5bb98c",
+      "danger": "#e06c75"
+    },
+    "typography": {
+      "sans": ["IBM Plex Sans", "Segoe UI Variable Text", "system-ui", "sans-serif"],
+      "serif": ["Newsreader", "Cambria", "serif"],
+      "mono": ["JetBrains Mono", "Cascadia Mono", "Consolas", "monospace"],
+      "icons": "lucide-react"
+    },
+    "spacing": {
+      "sidebar-expanded": "268px",
+      "sidebar-collapsed": "56px",
+      "reading-measure": "68ch"
+    }
+  }
+}

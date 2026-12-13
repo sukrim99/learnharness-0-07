@@ -19,7 +19,10 @@ from urllib.parse import parse_qs, unquote, urlparse
 from core.graph import derive_view
 from core.flashcards import create_flashcard, is_card_due, preview_intervals, schedule_fsrs6
 from core.pdf_obsidian import collect_extractable_files, export_graph_to_markdown, extract_text_from_file
+from core.phases import phase_at3
+from core.plan_tree import derive_plan_statuses, topological_order
 from core.prompts import DEFAULT_PROMPTS, resolve_prompts, sanitize_prompt_overrides
+from core.question_core import grade_quiz
 from core.settings import THINKING_LEVELS
 from engine import agy_client, codegraph_bridge
 from engine.orchestrator import LearningOrchestrator, make_source_id_for_path
@@ -58,6 +61,17 @@ def _new_chat_id() -> str:
 
 def _is_valid_id(value: str) -> bool:
     return bool(_ID_RE.match(value))
+
+
+def _enrich_chat(chat: dict[str, Any]) -> dict[str, Any]:
+    """Attach Python SSOT derived session phase and plan-tree DAG state (S2)."""
+    messages = chat.get("messages") if isinstance(chat.get("messages"), list) else []
+    plan_tree = chat.get("planTree") if isinstance(chat.get("planTree"), dict) else {"nodes": [], "edges": [], "version": 0}
+    out = dict(chat)
+    out["derivedPhase"] = phase_at3(messages)
+    out["derivedPlanStatuses"] = derive_plan_statuses(plan_tree, messages)
+    out["derivedPlanOrder"] = topological_order(plan_tree)
+    return out
 
 
 class EventBroker:
@@ -159,6 +173,7 @@ class _RequestHandler(BaseHTTPRequestHandler):
             self.wfile.write(data)
 
     def _read_json_body(self) -> dict[str, Any]:
+        self._body_drained = True
         raw_len = self.headers.get("Content-Length")
         if raw_len is None or raw_len == "":
             return {}
@@ -180,6 +195,23 @@ class _RequestHandler(BaseHTTPRequestHandler):
         if not isinstance(parsed, dict):
             raise _ApiError(HTTPStatus.BAD_REQUEST, "JSON body must be an object")
         return parsed
+
+    def _drain_unread_body(self) -> None:
+        if getattr(self, "_body_drained", False):
+            return
+        self._body_drained = True
+        raw_len = self.headers.get("Content-Length")
+        if not raw_len:
+            return
+        try:
+            length = int(raw_len)
+        except ValueError:
+            return
+        if 0 < length <= _MAX_BODY_BYTES:
+            try:
+                self.rfile.read(length)
+            except Exception:
+                pass
 
     @staticmethod
     def _validate_id(raw_id: str, label: str = "id") -> str:
@@ -213,6 +245,7 @@ class _RequestHandler(BaseHTTPRequestHandler):
         self.end_headers()
 
     def _dispatch(self, method: str) -> None:
+        self._body_drained = False
         parsed = urlparse(self.path)
         path = parsed.path or "/"
 
@@ -231,9 +264,13 @@ class _RequestHandler(BaseHTTPRequestHandler):
                 query_params = parse_qs(parsed.query)
                 self._handle_api(method, path, query_params)
             except _ApiError as exc:
+                self._drain_unread_body()
                 self._send_json(int(exc.status), {"error": exc.message})
             except Exception:
+                self._drain_unread_body()
                 self._send_json(HTTPStatus.INTERNAL_SERVER_ERROR, {"error": "Internal server error"})
+            finally:
+                self._drain_unread_body()
             return
 
         if method in ("GET", "HEAD"):
@@ -329,7 +366,7 @@ class _RequestHandler(BaseHTTPRequestHandler):
         # ── Chats ─────────────────────────────────────────────────────────────
         if segs == ["api", "chats"]:
             if method == "GET":
-                self._send_json(HTTPStatus.OK, {"chats": storage.list_chats()})
+                self._send_json(HTTPStatus.OK, {"chats": [_enrich_chat(c) for c in storage.list_chats()]})
                 return
             if method == "POST":
                 body = self._read_json_body()
@@ -375,9 +412,9 @@ class _RequestHandler(BaseHTTPRequestHandler):
                     "messages": [],
                 }
                 storage.save_chat(chat)
-                srv.broker.publish("chat_updated", {"chatId": cid})
                 srv.start_chat_turn(cid, user_text=clean_topic, codegraph_context=cg_ctx)
-                self._send_json(HTTPStatus.CREATED, {"chat": chat})
+                srv.broker.publish("chat_updated", {"chatId": cid})
+                self._send_json(HTTPStatus.CREATED, {"chat": _enrich_chat(chat), "isRunning": True})
                 return
 
         if len(segs) == 3 and segs[:2] == ["api", "chats"]:
@@ -386,7 +423,7 @@ class _RequestHandler(BaseHTTPRequestHandler):
                 chat = storage.get_chat(chat_id)
                 if not chat:
                     raise _ApiError(HTTPStatus.NOT_FOUND, "Session not found")
-                self._send_json(HTTPStatus.OK, {"chat": chat, "isRunning": orch.is_turn_running(chat_id)})
+                self._send_json(HTTPStatus.OK, {"chat": _enrich_chat(chat), "isRunning": orch.is_turn_running(chat_id)})
                 return
 
             if method == "PATCH":
@@ -439,12 +476,14 @@ class _RequestHandler(BaseHTTPRequestHandler):
                 chat["updatedAt"] = _now_iso()
                 storage.save_chat(chat)
                 srv.broker.publish("chat_updated", {"chatId": chat_id})
-                self._send_json(HTTPStatus.OK, {"chat": chat})
+                self._send_json(HTTPStatus.OK, {"chat": _enrich_chat(chat)})
                 return
 
             if method == "DELETE":
                 if not storage.delete_chat(chat_id):
                     raise _ApiError(HTTPStatus.NOT_FOUND, "Session not found")
+                agy_client.evict_worker(f"chat:{chat_id}")
+                agy_client.evict_worker(f"side:{chat_id}")
                 srv.clear_turn_history(chat_id)
                 srv.broker.publish("chat_updated", {"chatId": chat_id, "deleted": True})
                 self._send_json(HTTPStatus.OK, {"ok": True})
@@ -485,28 +524,52 @@ class _RequestHandler(BaseHTTPRequestHandler):
                     raise _ApiError(HTTPStatus.CONFLICT, "A turn is already running in this session.")
 
                 matched = False
+                effective_verdict: dict[str, Any] = dict(verdict)
                 for msg in chat.get("messages", []):
                     for part in msg.get("parts", []):
                         if part.get("toolCallId") == tool_call_id:
+                            inp = part.get("input")
+                            if (
+                                part.get("type") == "tool-quiz"
+                                and isinstance(inp, dict)
+                                and inp.get("options")
+                                and inp.get("correctAnswer") is not None
+                            ):
+                                raw_sel = verdict.get("selected")
+                                sel_list = [str(v) for v in raw_sel] if isinstance(raw_sel, list) else []
+                                dont_know = bool(verdict.get("dontKnow") or verdict.get("verdict") == "dont_know")
+                                conf_raw = verdict.get("confidence", 50)
+                                conf = float(conf_raw) if isinstance(conf_raw, (int, float)) and not isinstance(conf_raw, bool) else 50.0
+                                thinking_txt = str(verdict.get("thinking") or "")
+                                effective_verdict = grade_quiz(
+                                    inp,
+                                    sel_list,
+                                    dont_know=dont_know,
+                                    confidence=conf,
+                                    thinking=thinking_txt,
+                                )
                             part["state"] = "output-available"
-                            part["output"] = verdict
+                            part["output"] = effective_verdict
                             matched = True
                 if not matched:
                     raise _ApiError(HTTPStatus.NOT_FOUND, "Tool call not found")
 
                 chat["updatedAt"] = _now_iso()
                 storage.save_chat(chat)
-                srv.broker.publish("chat_updated", {"chatId": chat_id})
+
+                orch.record_quiz_verdict_signal(chat_id, effective_verdict, tool_call_id)
+                chat = storage.get_chat(chat_id) or chat
 
                 summary = (
                     f"Learner answered toolCallId={tool_call_id}: "
-                    f"verdict={verdict.get('verdict', 'answered')}, "
-                    f"selected={verdict.get('selected')}, "
-                    f"confidence={verdict.get('confidence', '')}%, "
-                    f"thinking=\"{verdict.get('thinking', '')}\""
+                    f"verdict={effective_verdict.get('verdict', 'answered')}, "
+                    f"selected={effective_verdict.get('selected')}, "
+                    f"confidence={effective_verdict.get('confidence', '')}%, "
+                    f"thinking=\"{effective_verdict.get('thinking', '')}\""
                 )
                 srv.start_chat_turn(chat_id, user_text=None, turn_input=summary)
-                self._send_json(HTTPStatus.OK, {"chat": chat})
+                srv.broker.publish("chat_updated", {"chatId": chat_id})
+                self._send_json(HTTPStatus.OK, {"chat": _enrich_chat(chat), "isRunning": True})
                 return
 
             if action == "retry" and method == "POST":
@@ -743,7 +806,8 @@ class _RequestHandler(BaseHTTPRequestHandler):
                 entry = orch.run_side_turn(chat_id, question=question, cited_text=cited)
             except ValueError as exc:
                 raise _ApiError(HTTPStatus.NOT_FOUND, str(exc)) from exc
-            self._send_json(HTTPStatus.OK, {"entry": entry, "chat": storage.get_chat(chat_id)})
+            updated_chat = storage.get_chat(chat_id)
+            self._send_json(HTTPStatus.OK, {"entry": entry, "chat": _enrich_chat(updated_chat) if updated_chat else None})
             return
 
         # ── Flashcards Core Plugin (FSRS-6, zero LLM calls on review) ─────────
@@ -802,6 +866,7 @@ class _RequestHandler(BaseHTTPRequestHandler):
             updated = schedule_fsrs6(card, rating)
             updated["prevReviewSnapshot"] = prev_snapshot
             storage.upsert_flashcard(updated)
+            orch.record_flashcard_review_signal(rating, card.get("sourceNodeId"))
             srv.broker.publish("flashcards_updated", {"reviewed": card_id})
             self._send_json(
                 HTTPStatus.OK,
@@ -946,6 +1011,31 @@ class _RequestHandler(BaseHTTPRequestHandler):
             self._send_json(HTTPStatus.OK, {"folders": storage.list_folders()})
             return
 
+        # ── Adaptive Learner Profile ──────────────────────────────────────────
+        if segs == ["api", "learner-profile"]:
+            if method == "GET":
+                self._send_json(HTTPStatus.OK, {"profile": storage.get_learner_profile()})
+                return
+            if method == "PATCH":
+                body = self._read_json_body()
+                try:
+                    updated_profile, updated_chat = orch.update_learner_profile(body)
+                except KeyError as exc:
+                    raise _ApiError(HTTPStatus.NOT_FOUND, str(exc)) from exc
+                except ValueError as exc:
+                    raise _ApiError(HTTPStatus.BAD_REQUEST, str(exc)) from exc
+                payload: dict[str, Any] = {"profile": updated_profile}
+                if updated_chat is not None:
+                    payload["chat"] = _enrich_chat(updated_chat)
+                self._send_json(HTTPStatus.OK, payload)
+                return
+
+        if segs == ["api", "learner-profile", "reset"] and method == "POST":
+            reset_prof = storage.reset_learner_profile()
+            srv.broker.publish("learner_profile_updated", {"profile": reset_prof})
+            self._send_json(HTTPStatus.OK, {"profile": reset_prof})
+            return
+
         raise _ApiError(HTTPStatus.NOT_FOUND, "Endpoint not found")
 
 
@@ -1011,6 +1101,8 @@ class LearnHarnessServer:
             data = {"chatId": payload} if isinstance(payload, str) else (payload or {})
         elif event_name == "jobs_changed":
             data = {"jobs": self.orchestrator.list_jobs()}
+        elif event_name == "learner_profile_updated":
+            data = payload if isinstance(payload, dict) else {}
         else:
             data = {} if payload is None else payload
         self.broker.publish(event_name, data)
@@ -1023,8 +1115,8 @@ class LearnHarnessServer:
         threading.Thread(target=self.refresh_agy_state, daemon=True).start()
 
     def refresh_agy_state(self) -> dict[str, Any]:
-        models, ok1, _ = agy_client.list_models(timeout=12)
-        usage, ok2, _ = agy_client.get_usage(timeout=12)
+        models, ok1, _ = agy_client.list_models(timeout=20)
+        usage, ok2, _ = agy_client.get_usage(timeout=20)
         ok = bool(ok1 or ok2)
         with self._state_lock:
             self._models = models
@@ -1048,8 +1140,9 @@ class LearnHarnessServer:
         self._httpd.serve_forever()
 
     def shutdown(self) -> None:
-        """Stop HTTP server and close active SSE streams."""
+        """Stop HTTP server, close persistent workers, and close active SSE streams."""
         self._shutdown_event.set()
+        agy_client.shutdown_workers()
         self.broker.close_all()
         try:
             self._httpd.shutdown()
@@ -1115,7 +1208,7 @@ class LearnHarnessServer:
             agy_ready = self._agy_ready
         running_ids = [str(c["id"]) for c in chats if self.orchestrator.is_turn_running(str(c["id"]))]
         return {
-            "chats": chats,
+            "chats": [_enrich_chat(c) for c in chats],
             "practiceSets": self.storage.list_practice_sets(),
             "graph": graph,
             "settings": self.storage.get_resolved_settings(),
@@ -1135,6 +1228,7 @@ class LearnHarnessServer:
                 "overrides": self.storage.get_resolved_settings().get("prompts") or {},
                 "resolved": resolve_prompts(self.storage.get_resolved_settings().get("prompts")),
             },
+            "learnerProfile": self.storage.get_learner_profile(),
         }
 
     def clear_turn_history(self, chat_id: str) -> None:

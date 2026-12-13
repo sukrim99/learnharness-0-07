@@ -32,8 +32,14 @@ release/
 .mypy_cache/
 *.pyc
 *.pyo
+*.tsbuildinfo
+*.spec
 .DS_Store
 Thumbs.db
 *.db-wal
 *.db-shm
 *.db
+
+# Data & screenshot lokal
+app/data/
+app/shots/

@@ -8,24 +8,24 @@ import {
   type KeyboardEvent,
 } from "react";
 import {
-  ArrowRight,
   Code2,
+  Download,
   FileUp,
-  FlaskConical,
   Maximize2,
-  MessageSquarePlus,
   Minus,
+  Network,
   Plus,
   RefreshCw,
-  Search,
   Send,
   Settings,
   X,
 } from "lucide-react";
 import {
   CLUSTER_PALETTE,
-  THINKING_LEVELS,
+  availableEffortsForModel,
   clusterColorForIndex,
+  resolveEffortModelChange,
+  resolveModelEffortChange,
 } from "../lib/domain";
 import { cn } from "../lib/utils";
 import type {
@@ -38,33 +38,36 @@ import type {
   ThinkingLevel,
 } from "../types/api";
 import { ChainsTable } from "./ChainsTable";
-import { InlineConfirmDelete } from "./InlineConfirmDelete";
-import { InlineMathMarkdown } from "./ProseMarkdown";
+import { GraphInspectorPanel } from "./graph/GraphInspectorPanel";
+import { GraphNodeSearch, type GraphNodeSearchItem } from "./graph/GraphNodeSearch";
 
-interface GraphWorkspaceProps {
-  view: GraphView;
-  positions: GraphPositions;
-  renderSettings: RenderSettings;
-  sourceTitles: Record<string, string>;
-  agyReady: boolean;
-  models: AgyModel[];
-  defaultModelId: string;
-  defaultEffort: ThinkingLevel;
-  attachedRepoPath: string;
-  codegraphContext: string;
-  composerInputRef?: React.RefObject<HTMLTextAreaElement | null>;
-  onDetachRepo: () => void;
-  onSavePositions: (positions: GraphPositions) => void;
-  onRelayout: () => Promise<void>;
-  onDeleteTarget: (targetId: string) => Promise<void>;
-  onImportNotes: (title: string, text: string) => Promise<void>;
-  onCreateSession: (topic: string, modelId: string, effort: ThinkingLevel) => Promise<void>;
-  onPracticeFromNodes: (title: string, props: Array<{ id?: string; name: string; statement: string }>) => Promise<void>;
-  onOpenChat: (chatId: string) => void;
-  onOpenCodeGraph: () => void;
-  onOpenSettings: () => void;
-  onExportObsidian?: () => Promise<void>;
-  onPickFileFallback: () => Promise<{ name: string; text: string } | null>;
+export interface GraphWorkspaceProps {
+  readonly view: GraphView;
+  readonly positions: GraphPositions;
+  readonly renderSettings: RenderSettings;
+  readonly sourceTitles: Record<string, string>;
+  readonly agyReady?: boolean;
+  readonly models: AgyModel[];
+  readonly defaultModelId: string;
+  readonly defaultEffort: ThinkingLevel;
+  readonly attachedRepoPath: string;
+  readonly codegraphContext: string;
+  readonly composerInputRef?: React.RefObject<HTMLTextAreaElement | null>;
+  readonly onDetachRepo: () => void;
+  readonly onSavePositions: (positions: GraphPositions) => void;
+  readonly onRelayout: () => Promise<void>;
+  readonly onDeleteTarget: (targetId: string) => Promise<void>;
+  readonly onImportNotes: (title: string, text: string) => Promise<void>;
+  readonly onCreateSession: (topic: string, modelId: string, effort: ThinkingLevel) => Promise<void>;
+  readonly onPracticeFromNodes: (
+    title: string,
+    props: Array<{ id?: string; name: string; statement: string }>
+  ) => Promise<void>;
+  readonly onOpenChat: (chatId: string) => void;
+  readonly onOpenCodeGraph?: () => void;
+  readonly onOpenSettings?: () => void;
+  readonly onExportObsidian?: () => Promise<void>;
+  readonly onPickFileFallback: () => Promise<{ name: string; text: string } | null>;
 }
 
 interface Camera {
@@ -73,11 +76,117 @@ interface Camera {
   scale: number;
 }
 
+interface CameraAnimation {
+  startTx: number;
+  startTy: number;
+  startScale: number;
+  targetTx: number;
+  targetTy: number;
+  targetScale: number;
+  startTime: number;
+  durationMs: number;
+}
+
 interface Rect {
   x: number;
   y: number;
   w: number;
   h: number;
+}
+
+interface CanvasThemePalette {
+  surface1: string;
+  surface2Rgb: [number, number, number];
+  fg: string;
+  fgRgb: [number, number, number];
+  fgMutedRgb: [number, number, number];
+  amber: string;
+  amberRgb: [number, number, number];
+  fontSans: string;
+  isLight: boolean;
+}
+
+const DEFAULT_FONT_SANS =
+  '"Plus Jakarta Sans", "Segoe UI Variable Text", system-ui, -apple-system, sans-serif';
+
+const DEFAULT_CANVAS_THEME: CanvasThemePalette = {
+  surface1: "#111215",
+  surface2Rgb: [24, 26, 31],
+  fg: "#eceef2",
+  fgRgb: [236, 238, 242],
+  fgMutedRgb: [148, 154, 166],
+  amber: "#e8b84b",
+  amberRgb: [232, 184, 75],
+  fontSans: DEFAULT_FONT_SANS,
+  isLight: false,
+};
+
+function parseCssColorToRgb(
+  raw: string,
+  fallback: [number, number, number]
+): [number, number, number] {
+  const s = raw.trim();
+  if (!s) return fallback;
+  if (s.startsWith("#")) {
+    const hex = s.slice(1);
+    if (hex.length === 3) {
+      const r = parseInt(hex[0] + hex[0], 16);
+      const g = parseInt(hex[1] + hex[1], 16);
+      const b = parseInt(hex[2] + hex[2], 16);
+      if (Number.isFinite(r) && Number.isFinite(g) && Number.isFinite(b)) return [r, g, b];
+    } else if (hex.length >= 6) {
+      const r = parseInt(hex.slice(0, 2), 16);
+      const g = parseInt(hex.slice(2, 4), 16);
+      const b = parseInt(hex.slice(4, 6), 16);
+      if (Number.isFinite(r) && Number.isFinite(g) && Number.isFinite(b)) return [r, g, b];
+    }
+  }
+  const rgbMatch = s.match(/rgba?\(\s*([\d.]+)[,\s]+([\d.]+)[,\s]+([\d.]+)/i);
+  if (rgbMatch) {
+    const r = Math.round(Number(rgbMatch[1]));
+    const g = Math.round(Number(rgbMatch[2]));
+    const b = Math.round(Number(rgbMatch[3]));
+    if (Number.isFinite(r) && Number.isFinite(g) && Number.isFinite(b)) return [r, g, b];
+  }
+  return fallback;
+}
+
+function readCanvasTheme(el: HTMLElement | null): CanvasThemePalette {
+  const target = el ?? document.documentElement;
+  const cs = window.getComputedStyle(target);
+  const surface1 = cs.getPropertyValue("--color-surface-1").trim() || DEFAULT_CANVAS_THEME.surface1;
+  const surface2 = cs.getPropertyValue("--color-surface-2").trim() || "#181a1f";
+  const fg = cs.getPropertyValue("--color-fg").trim() || DEFAULT_CANVAS_THEME.fg;
+  const fgMuted = cs.getPropertyValue("--color-fg-muted").trim() || "#949aa6";
+  const amber = cs.getPropertyValue("--color-amber").trim() || DEFAULT_CANVAS_THEME.amber;
+  const fontSans = cs.getPropertyValue("--font-sans").trim() || DEFAULT_FONT_SANS;
+
+  const surface1Rgb = parseCssColorToRgb(surface1, [17, 18, 21]);
+  const surface2Rgb = parseCssColorToRgb(surface2, DEFAULT_CANVAS_THEME.surface2Rgb);
+  const fgRgb = parseCssColorToRgb(fg, DEFAULT_CANVAS_THEME.fgRgb);
+  const fgMutedRgb = parseCssColorToRgb(fgMuted, DEFAULT_CANVAS_THEME.fgMutedRgb);
+  const amberRgb = parseCssColorToRgb(amber, DEFAULT_CANVAS_THEME.amberRgb);
+
+  const luminance =
+    (0.2126 * surface1Rgb[0] + 0.7152 * surface1Rgb[1] + 0.0722 * surface1Rgb[2]) / 255;
+  const colorScheme = cs.colorScheme || "";
+  const isLight = colorScheme.includes("light") || luminance > 0.55;
+
+  return {
+    surface1,
+    surface2Rgb,
+    fg,
+    fgRgb,
+    fgMutedRgb,
+    amber,
+    amberRgb,
+    fontSans,
+    isLight,
+  };
+}
+
+function rgba(rgb: readonly [number, number, number], alpha: number): string {
+  return `rgba(${rgb[0]}, ${rgb[1]}, ${rgb[2]}, ${alpha})`;
 }
 
 function rectsOverlap(a: Rect, b: Rect): boolean {
@@ -89,7 +198,6 @@ export function GraphWorkspace({
   positions,
   renderSettings,
   sourceTitles,
-  agyReady,
   models,
   defaultModelId,
   defaultEffort,
@@ -104,13 +212,14 @@ export function GraphWorkspace({
   onCreateSession,
   onPracticeFromNodes,
   onOpenChat,
-  onOpenCodeGraph,
   onOpenSettings,
   onExportObsidian,
   onPickFileFallback,
 }: GraphWorkspaceProps) {
   const [mode, setMode] = useState<"graph" | "chains">("graph");
   const [search, setSearch] = useState("");
+  const [activeClusterId, setActiveClusterId] = useState<string | null>(null);
+  const [cycleIndex, setCycleIndex] = useState(-1);
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
   const [hoveredNodeId, setHoveredNodeId] = useState<string | null>(null);
   const [zoomPct, setZoomPct] = useState(100);
@@ -127,7 +236,11 @@ export function GraphWorkspace({
   const fileInputRef = useRef<HTMLInputElement>(null);
   const localPositionsRef = useRef<GraphPositions>({});
   const cameraRef = useRef<Camera>({ tx: 0, ty: 0, scale: 1 });
+  const cameraAnimRef = useRef<CameraAnimation | null>(null);
+  const canvasThemeRef = useRef<CanvasThemePalette>(DEFAULT_CANVAS_THEME);
   const hasFittedOnceRef = useRef(false);
+  const pendingFocusNodeIdRef = useRef<string | null>(null);
+  const selectedNodeIdRef = useRef<string | null>(null);
   const dragStateRef = useRef<{
     kind: "none" | "pan" | "node";
     nodeId?: string;
@@ -139,30 +252,63 @@ export function GraphWorkspace({
   }>({ kind: "none", startX: 0, startY: 0, startTx: 0, startTy: 0, moved: false });
   const saveTimerRef = useRef<number | null>(null);
 
+  selectedNodeIdRef.current = selectedNodeId;
+
+  // Keep canvas palette synchronized with active data-theme (all 11 dark + light themes)
   useEffect(() => {
-    setModelId(defaultModelId);
-  }, [defaultModelId]);
+    const refreshTheme = () => {
+      canvasThemeRef.current = readCanvasTheme(containerRef.current);
+    };
+    refreshTheme();
+    const observer = new MutationObserver(refreshTheme);
+    observer.observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ["data-theme", "class", "style"],
+    });
+    return () => observer.disconnect();
+  }, []);
 
   useEffect(() => {
-    setEffort(defaultEffort);
-  }, [defaultEffort]);
+    setModelId(defaultModelId);
+    setEffort(resolveModelEffortChange(defaultModelId, defaultEffort));
+  }, [defaultModelId, defaultEffort]);
+
+  const availableEfforts = useMemo(
+    () => availableEffortsForModel(modelId, models),
+    [modelId, models]
+  );
+  const displayedEffort =
+    availableEfforts.length === 0
+      ? "auto"
+      : availableEfforts.includes(effort)
+        ? effort
+        : availableEfforts[0];
+
+  // Clear activeClusterId if that cluster no longer exists after graph updates
+  const effectiveActiveClusterId = useMemo(() => {
+    if (!activeClusterId) return null;
+    return view.clusters.some((c) => c.id === activeClusterId) ? activeClusterId : null;
+  }, [activeClusterId, view.clusters]);
+
+  // Reset match cycling index when query or active cluster changes
+  useEffect(() => {
+    setCycleIndex(-1);
+  }, [search, effectiveActiveClusterId]);
 
   // Sync positions from backend without snapping while user drags
   useEffect(() => {
     if (dragStateRef.current.kind === "node") return;
     const next: GraphPositions = {};
-    for (const n of view.nodes) {
+    view.nodes.forEach((n, idx) => {
       const p = positions[n.id];
       if (p) {
         next[n.id] = { x: p.x, y: p.y };
       } else {
-        // Fallback deterministic spiral position if missing
-        const idx = view.nodes.indexOf(n);
         const angle = idx * 0.65;
         const r = 40 + idx * 8;
         next[n.id] = { x: Math.cos(angle) * r, y: Math.sin(angle) * r };
       }
-    }
+    });
     localPositionsRef.current = next;
   }, [positions, view.nodes]);
 
@@ -182,23 +328,78 @@ export function GraphWorkspace({
     return m;
   }, [view.clusters]);
 
-  const matchedNodeIds = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    if (!q) return new Set<string>();
-    const set = new Set<string>();
-    for (const item of view.nodes) {
-      if (item.isImp || !item.node) continue;
-      const n = item.node;
+  const activeClusterMemberSet = useMemo(() => {
+    if (!effectiveActiveClusterId) return null;
+    const cluster = view.clusters.find((c) => c.id === effectiveActiveClusterId);
+    if (!cluster) return null;
+    return new Set(cluster.members);
+  }, [effectiveActiveClusterId, view.clusters]);
+
+  const activeClusterSubgraphSet = useMemo(() => {
+    if (!activeClusterMemberSet) return null;
+    const set = new Set<string>(activeClusterMemberSet);
+    for (const ch of view.chains) {
       if (
-        n.name.toLowerCase().includes(q) ||
-        n.statement.toLowerCase().includes(q) ||
-        (n.aliases ?? []).some((a) => a.toLowerCase().includes(q))
+        activeClusterMemberSet.has(ch.conclusion) ||
+        ch.premises.some((p) => activeClusterMemberSet.has(p))
       ) {
-        set.add(item.id);
+        set.add(ch.id);
       }
     }
     return set;
-  }, [view.nodes, search]);
+  }, [activeClusterMemberSet, view.chains]);
+
+  const matchedNodesList = useMemo<GraphNodeSearchItem[]>(() => {
+    const q = search.trim().toLowerCase();
+    const scored: Array<{ score: number; item: GraphNodeSearchItem }> = [];
+
+    for (const item of view.nodes) {
+      if (item.isImp || !item.node) continue;
+      if (activeClusterMemberSet && !activeClusterMemberSet.has(item.id)) continue;
+
+      const prop = item.node;
+      let score = 1;
+      if (q) {
+        const nameLower = prop.name.toLowerCase();
+        const stmtLower = prop.statement.toLowerCase();
+        const aliasMatch = (prop.aliases ?? []).some((a) => a.toLowerCase().includes(q));
+        if (nameLower === q) score = 5;
+        else if (nameLower.startsWith(q)) score = 4;
+        else if (nameLower.includes(q)) score = 3;
+        else if (aliasMatch) score = 2;
+        else if (stmtLower.includes(q)) score = 1;
+        else score = 0;
+      }
+
+      if (score <= 0) continue;
+      const cluster = clusterByNodeId.get(item.id);
+      const color = cluster ? clusterColorForIndex(cluster.colorIdx) : CLUSTER_PALETTE[0];
+      scored.push({
+        score,
+        item: {
+          id: item.id,
+          name: prop.name,
+          statement: prop.statement,
+          clusterLabel: cluster?.label,
+          colorHex: color.hex,
+          colorRgb: color.rgb,
+        },
+      });
+    }
+
+    scored.sort((a, b) => {
+      if (b.score !== a.score) return b.score - a.score;
+      return a.item.name.localeCompare(b.item.name);
+    });
+    return scored.map((entry) => entry.item);
+  }, [view.nodes, search, activeClusterMemberSet, clusterByNodeId]);
+
+  const hasSearchQuery = search.trim().length > 0;
+
+  const matchedNodeIds = useMemo(() => {
+    if (!hasSearchQuery && !effectiveActiveClusterId) return new Set<string>();
+    return new Set(matchedNodesList.map((n) => n.id));
+  }, [hasSearchQuery, effectiveActiveClusterId, matchedNodesList]);
 
   const neighborSet = useMemo(() => {
     const target = hoveredNodeId ?? selectedNodeId;
@@ -219,13 +420,22 @@ export function GraphWorkspace({
   }, [hoveredNodeId, selectedNodeId, view.edges, view.chains]);
 
   const fitView = useCallback(() => {
+    cameraAnimRef.current = null;
     const container = containerRef.current;
     if (!container) return;
     const w = container.clientWidth || 800;
     const h = container.clientHeight || 600;
+    const topInset = 104;
+    const bottomInset = 152;
+    const inspectorOffset = selectedNodeIdRef.current && w > 640 ? 372 : 0;
+    const visibleW = Math.max(240, w - inspectorOffset);
+    const padW = Math.max(220, visibleW - 160);
+    const padH = Math.max(160, h - topInset - bottomInset);
+    const safeCenterY = topInset + padH / 2;
+
     const pts = Object.values(localPositionsRef.current);
     if (pts.length === 0) {
-      cameraRef.current = { tx: w / 2, ty: h / 2, scale: 1 };
+      cameraRef.current = { tx: visibleW / 2, ty: safeCenterY, scale: 1 };
       setZoomPct(100);
       return;
     }
@@ -241,14 +451,12 @@ export function GraphWorkspace({
     }
     const spanX = Math.max(120, maxX - minX);
     const spanY = Math.max(120, maxY - minY);
-    const padW = Math.max(240, w - 160);
-    const padH = Math.max(200, h - 220);
-    const scale = Math.max(0.2, Math.min(3.5, Math.min(padW / spanX, padH / spanY)));
+    const scale = Math.max(0.2, Math.min(2.2, Math.min(padW / spanX, padH / spanY)));
     const cx = (minX + maxX) / 2;
     const cy = (minY + maxY) / 2;
     cameraRef.current = {
-      tx: w / 2 - cx * scale,
-      ty: h / 2 - cy * scale - 16,
+      tx: visibleW / 2 - cx * scale,
+      ty: safeCenterY - cy * scale,
       scale,
     };
     setZoomPct(Math.round(scale * 100));
@@ -262,6 +470,7 @@ export function GraphWorkspace({
   }, [fitView, view.nodes.length, positions]);
 
   const zoomAt = useCallback((factor: number, sx?: number, sy?: number) => {
+    cameraAnimRef.current = null;
     const container = containerRef.current;
     if (!container) return;
     const cx = sx ?? container.clientWidth / 2;
@@ -278,12 +487,102 @@ export function GraphWorkspace({
     setZoomPct(Math.round(nextScale * 100));
   }, []);
 
-  // Main 60fps Canvas Render Loop
+  const focusNodeOnCanvas = useCallback((nodeId: string) => {
+    setSelectedNodeId(nodeId);
+    const container = containerRef.current;
+    const wp = localPositionsRef.current[nodeId];
+    if (!container || !wp) return;
+
+    const w = container.clientWidth || 800;
+    const h = container.clientHeight || 600;
+    // Account for 360px right inspector + 12px margin and top/bottom floating chrome insets
+    const topInset = 104;
+    const bottomInset = 152;
+    const visibleW = w > 640 ? Math.max(240, w - 372) : w;
+    const centerX = visibleW / 2;
+    const centerY = topInset + Math.max(160, h - topInset - bottomInset) / 2;
+
+    const cam = cameraRef.current;
+    const targetScale = Math.min(2.2, Math.max(cam.scale, 1.15));
+    const targetTx = centerX - wp.x * targetScale;
+    const targetTy = centerY - wp.y * targetScale;
+
+    const prefersReducedMotion =
+      typeof window.matchMedia === "function" &&
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+    if (prefersReducedMotion) {
+      cameraAnimRef.current = null;
+      cameraRef.current = { tx: targetTx, ty: targetTy, scale: targetScale };
+      setZoomPct(Math.round(targetScale * 100));
+      return;
+    }
+
+    cameraAnimRef.current = {
+      startTx: cam.tx,
+      startTy: cam.ty,
+      startScale: cam.scale,
+      targetTx,
+      targetTy,
+      targetScale,
+      startTime: performance.now(),
+      durationMs: 220,
+    };
+  }, []);
+
+  // Consume deferred node focus when jumping from ChainsTable back to Graph canvas
+  useEffect(() => {
+    if (mode !== "graph" || !pendingFocusNodeIdRef.current) return;
+    const targetId = pendingFocusNodeIdRef.current;
+    pendingFocusNodeIdRef.current = null;
+    const id = window.requestAnimationFrame(() => focusNodeOnCanvas(targetId));
+    return () => window.cancelAnimationFrame(id);
+  }, [mode, focusNodeOnCanvas]);
+
+  const handleCycleMatch = useCallback(
+    (direction: "prev" | "next") => {
+      const len = matchedNodesList.length;
+      if (len === 0) return;
+      const selectedIdx = selectedNodeId
+        ? matchedNodesList.findIndex((item) => item.id === selectedNodeId)
+        : -1;
+      const baseIdx = selectedIdx >= 0 ? selectedIdx : cycleIndex;
+      const nextIdx =
+        direction === "next"
+          ? baseIdx < 0
+            ? 0
+            : (baseIdx + 1) % len
+          : baseIdx <= 0
+            ? len - 1
+            : baseIdx - 1;
+      setCycleIndex(nextIdx);
+      focusNodeOnCanvas(matchedNodesList[nextIdx].id);
+    },
+    [matchedNodesList, selectedNodeId, cycleIndex, focusNodeOnCanvas]
+  );
+
+  // Main 60fps Canvas Render Loop (K4 invariants + 100% theme-aware + architectural dot-grid)
   useEffect(() => {
     if (mode !== "graph") return;
     let rafId = 0;
 
     const draw = () => {
+      // Advance smooth focus camera animation if active
+      const anim = cameraAnimRef.current;
+      if (anim) {
+        const rawT = Math.min(1, (performance.now() - anim.startTime) / anim.durationMs);
+        const ease = 1 - Math.pow(1 - rawT, 3);
+        cameraRef.current = {
+          tx: anim.startTx + (anim.targetTx - anim.startTx) * ease,
+          ty: anim.startTy + (anim.targetTy - anim.startTy) * ease,
+          scale: anim.startScale + (anim.targetScale - anim.startScale) * ease,
+        };
+        if (rawT >= 1) {
+          cameraAnimRef.current = null;
+          setZoomPct(Math.round(anim.targetScale * 100));
+        }
+      }
+
       const canvas = canvasRef.current;
       const container = containerRef.current;
       if (canvas && container) {
@@ -300,11 +599,7 @@ export function GraphWorkspace({
 
           const ctx = canvas.getContext("2d");
           if (ctx) {
-            ctx.save();
-            ctx.scale(dpr, dpr);
-            ctx.fillStyle = "#141414";
-            ctx.fillRect(0, 0, w, h);
-
+            const theme = canvasThemeRef.current;
             const cam = cameraRef.current;
             const pos = localPositionsRef.current;
             const worldToScreen = (wx: number, wy: number) => ({
@@ -312,7 +607,28 @@ export function GraphWorkspace({
               y: wy * cam.scale + cam.ty,
             });
 
-            // 1. Blurred cluster aura halos
+            ctx.save();
+            ctx.scale(dpr, dpr);
+
+            // 0. Theme-aware canvas background
+            ctx.fillStyle = theme.surface1;
+            ctx.fillRect(0, 0, w, h);
+
+            // 0b. Subtle scale-aware architectural dot-grid
+            let worldStep = 28;
+            while (worldStep * cam.scale < 18) worldStep *= 2;
+            while (worldStep * cam.scale > 48) worldStep /= 2;
+            const screenStep = worldStep * cam.scale;
+            const dotStartX = ((cam.tx % screenStep) + screenStep) % screenStep;
+            const dotStartY = ((cam.ty % screenStep) + screenStep) % screenStep;
+            ctx.fillStyle = rgba(theme.fgRgb, theme.isLight ? 0.085 : 0.06);
+            for (let gx = dotStartX; gx < w; gx += screenStep) {
+              for (let gy = dotStartY; gy < h; gy += screenStep) {
+                ctx.fillRect(gx - 0.65, gy - 0.65, 1.3, 1.3);
+              }
+            }
+
+            // 1. Blurred birth-session cluster aura halos
             if (renderSettings.regions?.enabled !== false && view.clusters.length > 0) {
               const reg = renderSettings.regions;
               const blurPx = Math.min(80, Math.max(10, reg.blur * cam.scale * 0.75));
@@ -326,9 +642,14 @@ export function GraphWorkspace({
                   .filter((p): p is { x: number; y: number } => Boolean(p));
                 if (memberPts.length === 0) return;
 
+                const isClusterDimmed =
+                  effectiveActiveClusterId !== null && cluster.id !== effectiveActiveClusterId;
+                const baseAlpha = Math.min(0.45, edgeAlpha * (theme.isLight ? 1.05 : 1.4));
+                const finalAlpha = isClusterDimmed ? baseAlpha * 0.22 : baseAlpha;
+
                 ctx.save();
                 ctx.filter = `blur(${blurPx}px)`;
-                ctx.fillStyle = `rgba(${color.rgb[0]}, ${color.rgb[1]}, ${color.rgb[2]}, ${Math.min(0.45, edgeAlpha * 1.4)})`;
+                ctx.fillStyle = rgba(color.rgb, finalAlpha);
                 for (const mp of memberPts) {
                   const sp = worldToScreen(mp.x, mp.y);
                   ctx.beginPath();
@@ -340,7 +661,10 @@ export function GraphWorkspace({
             }
 
             // 2. Edges & Arrowheads
-            const baseEdgeW = Math.max(0.75, renderSettings.edgeWidth * Math.min(1.5, Math.max(0.7, cam.scale * 0.85)));
+            const baseEdgeW = Math.max(
+              0.75,
+              renderSettings.edgeWidth * Math.min(1.5, Math.max(0.7, cam.scale * 0.85))
+            );
             const arrowLen = Math.max(4, renderSettings.arrowLength * cam.scale * 1.9);
             const nodeR = Math.max(3.5, renderSettings.nodeSize * cam.scale * 2.1);
 
@@ -358,14 +682,19 @@ export function GraphWorkspace({
 
               const isHighlighted =
                 neighborSet !== null && neighborSet.has(edge.from) && neighborSet.has(edge.to);
-              const isDimmed = neighborSet !== null && !isHighlighted;
+              const isClusterDimmed =
+                activeClusterSubgraphSet !== null &&
+                !(activeClusterSubgraphSet.has(edge.from) && activeClusterSubgraphSet.has(edge.to));
+              const isSearchDimmed = hasSearchQuery && !isHighlighted;
+              const isDimmed =
+                (neighborSet !== null && !isHighlighted) || isClusterDimmed || isSearchDimmed;
 
               ctx.strokeStyle = isHighlighted
-                ? "rgba(232, 184, 75, 0.72)"
+                ? rgba(theme.amberRgb, 0.78)
                 : isDimmed
-                  ? "rgba(255, 255, 255, 0.05)"
-                  : "rgba(255, 255, 255, 0.19)";
-              ctx.lineWidth = isHighlighted ? baseEdgeW * 1.5 : baseEdgeW;
+                  ? rgba(theme.fgRgb, theme.isLight ? 0.06 : 0.05)
+                  : rgba(theme.fgRgb, theme.isLight ? 0.22 : 0.2);
+              ctx.lineWidth = isHighlighted ? baseEdgeW * 1.55 : baseEdgeW;
 
               const ux = dx / dist;
               const uy = dy / dist;
@@ -382,10 +711,10 @@ export function GraphWorkspace({
               if (edge.arrow && dist > targetOffset + arrowLen) {
                 const angle = Math.atan2(dy, dx);
                 ctx.fillStyle = isHighlighted
-                  ? "rgba(232, 184, 75, 0.85)"
+                  ? rgba(theme.amberRgb, 0.9)
                   : isDimmed
-                    ? "rgba(255, 255, 255, 0.08)"
-                    : "rgba(255, 255, 255, 0.34)";
+                    ? rgba(theme.fgRgb, theme.isLight ? 0.09 : 0.08)
+                    : rgba(theme.fgRgb, theme.isLight ? 0.38 : 0.36);
                 ctx.beginPath();
                 ctx.moveTo(ex, ey);
                 ctx.lineTo(
@@ -409,8 +738,13 @@ export function GraphWorkspace({
               if (sp.x < -60 || sp.x > w + 60 || sp.y < -60 || sp.y > h + 60) continue;
 
               if (item.isImp) {
-                const dimmed = neighborSet !== null && !neighborSet.has(item.id);
-                ctx.fillStyle = dimmed ? "rgba(255,255,255,0.08)" : "rgba(230, 230, 230, 0.45)";
+                const dimmed =
+                  (neighborSet !== null && !neighborSet.has(item.id)) ||
+                  (activeClusterSubgraphSet !== null && !activeClusterSubgraphSet.has(item.id)) ||
+                  (hasSearchQuery && !(neighborSet !== null && neighborSet.has(item.id)));
+                ctx.fillStyle = dimmed
+                  ? rgba(theme.fgRgb, 0.08)
+                  : rgba(theme.fgRgb, theme.isLight ? 0.42 : 0.45);
                 ctx.beginPath();
                 ctx.arc(sp.x, sp.y, Math.max(2, nodeR * 0.42), 0, Math.PI * 2);
                 ctx.fill();
@@ -421,33 +755,39 @@ export function GraphWorkspace({
               const cColor = cluster ? clusterColorForIndex(cluster.colorIdx) : CLUSTER_PALETTE[0];
               const isSelected = selectedNodeId === item.id;
               const isHovered = hoveredNodeId === item.id;
-              const isMatch = matchedNodeIds.has(item.id);
+              const isSearchMatch = hasSearchQuery && matchedNodeIds.has(item.id);
+              const isClusterExcluded =
+                activeClusterMemberSet !== null && !activeClusterMemberSet.has(item.id);
+              const isSearchExcluded = hasSearchQuery && !matchedNodeIds.has(item.id);
               const isDimmed =
-                (neighborSet !== null && !neighborSet.has(item.id)) ||
-                (matchedNodeIds.size > 0 && !isMatch && !isSelected && !isHovered);
+                ((neighborSet !== null && !neighborSet.has(item.id)) ||
+                  isClusterExcluded ||
+                  isSearchExcluded) &&
+                !isSelected &&
+                !isHovered;
 
               const r = isSelected || isHovered ? nodeR * 1.32 : nodeR;
 
-              if (isSelected || isMatch) {
-                ctx.strokeStyle = "#e8b84b";
-                ctx.lineWidth = 2;
+              if (isSelected || isSearchMatch) {
+                ctx.strokeStyle = theme.amber;
+                ctx.lineWidth = isSelected ? 2.25 : 1.75;
                 ctx.beginPath();
                 ctx.arc(sp.x, sp.y, r + 3.5, 0, Math.PI * 2);
                 ctx.stroke();
               }
 
               ctx.fillStyle = isDimmed
-                ? `rgba(${cColor.rgb[0]}, ${cColor.rgb[1]}, ${cColor.rgb[2]}, 0.25)`
+                ? rgba(cColor.rgb, theme.isLight ? 0.22 : 0.24)
                 : cColor.hex;
               ctx.beginPath();
               ctx.arc(sp.x, sp.y, r, 0, Math.PI * 2);
               ctx.fill();
 
               ctx.strokeStyle = isDimmed
-                ? "rgba(255, 255, 255, 0.12)"
+                ? rgba(theme.fgRgb, 0.12)
                 : isHovered || isSelected
-                  ? "#e8b84b"
-                  : "rgba(255, 255, 255, 0.45)";
+                  ? theme.amber
+                  : rgba(theme.fgRgb, theme.isLight ? 0.35 : 0.48);
               ctx.lineWidth = isHovered || isSelected ? 1.5 : 1;
               ctx.stroke();
             }
@@ -455,7 +795,7 @@ export function GraphWorkspace({
             // 4. Cluster headers
             if (renderSettings.clusterLabels !== false) {
               const clSize = Math.max(11, Math.min(18, renderSettings.clusterLabelSize));
-              ctx.font = `600 ${clSize}px Inter, "Segoe UI", sans-serif`;
+              ctx.font = `600 ${clSize}px ${theme.fontSans}`;
               ctx.textAlign = "center";
               ctx.textBaseline = "middle";
 
@@ -474,19 +814,27 @@ export function GraphWorkspace({
                 const sp = worldToScreen(cx, minY);
                 const yPos = sp.y - nodeR - 22;
                 const color = CLUSTER_PALETTE[idx % CLUSTER_PALETTE.length];
-                const text = cluster.label.length > 32 ? `${cluster.label.slice(0, 30)}…` : cluster.label;
+                const isClusterDimmed =
+                  effectiveActiveClusterId !== null && cluster.id !== effectiveActiveClusterId;
+                const text =
+                  cluster.label.length > 32 ? `${cluster.label.slice(0, 30)}…` : cluster.label;
 
-                ctx.fillStyle = "rgba(20, 20, 20, 0.72)";
-                const tw = ctx.measureText(text).width + 14;
+                ctx.fillStyle = rgba(
+                  theme.surface2Rgb,
+                  isClusterDimmed ? 0.45 : theme.isLight ? 0.88 : 0.78
+                );
+                const tw = ctx.measureText(text).width + 16;
                 ctx.beginPath();
-                ctx.roundRect(sp.x - tw / 2, yPos - 10, tw, 20, 10);
+                ctx.roundRect(sp.x - tw / 2, yPos - 10.5, tw, 21, 10.5);
                 ctx.fill();
 
-                ctx.strokeStyle = `rgba(${color.rgb[0]}, ${color.rgb[1]}, ${color.rgb[2]}, 0.45)`;
-                ctx.lineWidth = 1;
+                ctx.strokeStyle = rgba(color.rgb, isClusterDimmed ? 0.16 : 0.48);
+                ctx.lineWidth = effectiveActiveClusterId === cluster.id ? 1.5 : 1;
                 ctx.stroke();
 
-                ctx.fillStyle = "rgba(230, 230, 230, 0.88)";
+                ctx.fillStyle = isClusterDimmed
+                  ? rgba(theme.fgMutedRgb, 0.5)
+                  : rgba(theme.fgRgb, 0.92);
                 ctx.fillText(text, sp.x, yPos);
               });
             }
@@ -494,29 +842,31 @@ export function GraphWorkspace({
             // 5. 4-anchor collision-avoidant node labels
             const showAllLabels = cam.scale >= (renderSettings.labelZoom ?? 0.5);
             const labelPx = Math.max(10.5, Math.min(15, renderSettings.labelSize * 3.8));
-            ctx.font = `500 ${labelPx}px Inter, "Segoe UI", sans-serif`;
+            ctx.font = `500 ${labelPx}px ${theme.fontSans}`;
             const placedLabels: Rect[] = [];
 
-            // Prioritize selected/hovered/matched nodes first for label placement
             const labelCandidates = view.nodes
               .filter((n) => !n.isImp)
               .sort((a, b) => {
                 const pa =
-                  (a.id === selectedNodeId ? 4 : 0) +
-                  (a.id === hoveredNodeId ? 3 : 0) +
-                  (matchedNodeIds.has(a.id) ? 2 : 0);
+                  (a.id === selectedNodeId ? 8 : 0) +
+                  (a.id === hoveredNodeId ? 6 : 0) +
+                  (hasSearchQuery && matchedNodeIds.has(a.id) ? 4 : 0) +
+                  (activeClusterMemberSet?.has(a.id) ? 2 : 0);
                 const pb =
-                  (b.id === selectedNodeId ? 4 : 0) +
-                  (b.id === hoveredNodeId ? 3 : 0) +
-                  (matchedNodeIds.has(b.id) ? 2 : 0);
+                  (b.id === selectedNodeId ? 8 : 0) +
+                  (b.id === hoveredNodeId ? 6 : 0) +
+                  (hasSearchQuery && matchedNodeIds.has(b.id) ? 4 : 0) +
+                  (activeClusterMemberSet?.has(b.id) ? 2 : 0);
                 return pb - pa;
               });
 
             for (const item of labelCandidates) {
+              const isSearchMatch = hasSearchQuery && matchedNodeIds.has(item.id);
               const forceShow =
                 item.id === selectedNodeId ||
                 item.id === hoveredNodeId ||
-                matchedNodeIds.has(item.id) ||
+                (isSearchMatch && matchedNodeIds.size <= 16) ||
                 (neighborSet !== null && neighborSet.has(item.id));
               if (!showAllLabels && !forceShow) continue;
 
@@ -526,14 +876,19 @@ export function GraphWorkspace({
               if (sp.x < 10 || sp.x > w - 10 || sp.y < 10 || sp.y > h - 10) continue;
 
               const text = item.label;
-              const tw = ctx.measureText(text).width + 8;
-              const th = labelPx + 4;
+              const tw = ctx.measureText(text).width + 10;
+              const th = labelPx + 5;
               const gap = nodeR + 5;
 
-              const anchors: Array<{ rect: Rect; tx: number; ty: number; align: CanvasTextAlign }> = [
+              const anchors: Array<{
+                rect: Rect;
+                tx: number;
+                ty: number;
+                align: CanvasTextAlign;
+              }> = [
                 {
                   rect: { x: sp.x + gap, y: sp.y - th / 2, w: tw, h: th },
-                  tx: sp.x + gap + 4,
+                  tx: sp.x + gap + 5,
                   ty: sp.y,
                   align: "left",
                 },
@@ -545,7 +900,7 @@ export function GraphWorkspace({
                 },
                 {
                   rect: { x: sp.x - gap - tw, y: sp.y - th / 2, w: tw, h: th },
-                  tx: sp.x - gap - 4,
+                  tx: sp.x - gap - 5,
                   ty: sp.y,
                   align: "right",
                 },
@@ -567,17 +922,35 @@ export function GraphWorkspace({
               if (!chosen) continue;
               placedLabels.push(chosen.rect);
 
-              const isDimmed = neighborSet !== null && !neighborSet.has(item.id);
-              ctx.fillStyle = "rgba(20, 20, 20, 0.78)";
+              const isClusterExcluded =
+                activeClusterMemberSet !== null && !activeClusterMemberSet.has(item.id);
+              const isSearchExcluded = hasSearchQuery && !matchedNodeIds.has(item.id);
+              const isDimmed =
+                ((neighborSet !== null && !neighborSet.has(item.id)) ||
+                  isClusterExcluded ||
+                  isSearchExcluded) &&
+                item.id !== selectedNodeId &&
+                item.id !== hoveredNodeId;
+
+              ctx.fillStyle = rgba(
+                theme.surface2Rgb,
+                isDimmed ? (theme.isLight ? 0.55 : 0.45) : theme.isLight ? 0.88 : 0.82
+              );
               ctx.beginPath();
-              ctx.roundRect(chosen.rect.x, chosen.rect.y, chosen.rect.w, chosen.rect.h, 4);
+              ctx.roundRect(chosen.rect.x, chosen.rect.y, chosen.rect.w, chosen.rect.h, 5);
               ctx.fill();
 
+              if (item.id === selectedNodeId || item.id === hoveredNodeId || isSearchMatch) {
+                ctx.strokeStyle = rgba(theme.amberRgb, 0.45);
+                ctx.lineWidth = 1;
+                ctx.stroke();
+              }
+
               ctx.fillStyle = isDimmed
-                ? "rgba(141, 141, 141, 0.5)"
+                ? rgba(theme.fgMutedRgb, 0.5)
                 : item.id === selectedNodeId || item.id === hoveredNodeId
-                  ? "#e8b84b"
-                  : "#e6e6e6";
+                  ? theme.amber
+                  : theme.fg;
               ctx.textAlign = chosen.align;
               ctx.textBaseline = "middle";
               ctx.fillText(text, chosen.tx, chosen.ty);
@@ -599,12 +972,16 @@ export function GraphWorkspace({
     selectedNodeId,
     hoveredNodeId,
     matchedNodeIds,
+    hasSearchQuery,
+    effectiveActiveClusterId,
+    activeClusterMemberSet,
+    activeClusterSubgraphSet,
     neighborSet,
     nodeById,
     clusterByNodeId,
   ]);
 
-  // Hit testing on canvas
+  // Hit testing on canvas (proposition nodes only; arg_* junctions remain unpickable)
   const pickNodeAt = useCallback(
     (clientX: number, clientY: number): string | null => {
       const canvas = canvasRef.current;
@@ -642,10 +1019,24 @@ export function GraphWorkspace({
   }, [onSavePositions]);
 
   useEffect(() => {
+    return () => {
+      if (saveTimerRef.current) window.clearTimeout(saveTimerRef.current);
+    };
+  }, []);
+
+  useEffect(() => {
     const onKeyDown = (e: globalThis.KeyboardEvent) => {
-      if (e.key === "Escape" && selectedNodeId) {
-        setSelectedNodeId(null);
+      if (e.key !== "Escape" || e.defaultPrevented || !selectedNodeId) return;
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === "INPUT" ||
+          target.tagName === "TEXTAREA" ||
+          target.tagName === "SELECT")
+      ) {
+        return;
       }
+      setSelectedNodeId(null);
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
@@ -666,6 +1057,17 @@ export function GraphWorkspace({
       outgoing: view.chains.filter((c) => c.premises.includes(selectedNodeId)),
     };
   }, [selectedNodeId, view.chains]);
+
+  const handleInspectorSelectNode = useCallback(
+    (nid: string | null) => {
+      if (nid === null) {
+        setSelectedNodeId(null);
+        return;
+      }
+      focusNodeOnCanvas(nid);
+    },
+    [focusNodeOnCanvas]
+  );
 
   const handleImportClick = async () => {
     const res = await onPickFileFallback();
@@ -705,9 +1107,7 @@ export function GraphWorkspace({
           )
           .slice(0, 8);
         const propsToUse: Array<{ id?: string; name: string; statement: string }> =
-          matchingProps.length > 0
-            ? matchingProps
-            : [{ name: clean, statement: clean }];
+          matchingProps.length > 0 ? matchingProps : [{ name: clean, statement: clean }];
         await onPracticeFromNodes(
           clean.slice(0, 54),
           propsToUse.map((p) => ({ id: p.id, name: p.name, statement: p.statement }))
@@ -722,7 +1122,7 @@ export function GraphWorkspace({
   const handleComposerKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
     if (e.key === "Enter" && !e.shiftKey) {
       e.preventDefault();
-      handleComposerSubmit();
+      void handleComposerSubmit();
     }
   };
 
@@ -737,7 +1137,7 @@ export function GraphWorkspace({
       }}
       onDragLeave={() => setDragOverFile(false)}
       onDrop={handleDropFile}
-      className="relative h-full w-full overflow-hidden bg-surface-1"
+      className="@container relative h-full w-full overflow-hidden bg-surface-1"
     >
       {/* Hidden browser file input fallback for Import Notes */}
       <input
@@ -756,33 +1156,24 @@ export function GraphWorkspace({
         }}
       />
 
-      {/* Floating Glass Topbar */}
-      <header className="lh-glass absolute top-3 right-3 left-3 z-20 flex h-11 items-center justify-between gap-2 rounded-xl border border-border-hairline px-3 shadow-[0_12px_32px_rgba(0,0,0,0.45)]">
-        <div className="flex min-w-0 items-center gap-2">
-          <span
-            className={cn(
-              "inline-flex shrink-0 items-center gap-1.5 rounded-full border px-2 py-0.5 text-[11px] font-medium",
-              agyReady
-                ? "border-success/35 bg-success/10 text-success"
-                : "border-amber/35 bg-amber/10 text-amber"
-            )}
-          >
-            <span className={cn("h-1.5 w-1.5 rounded-full", agyReady ? "bg-success" : "bg-amber")} />
-            <span>{agyReady ? "AGY ready" : "AGY offline"}</span>
-          </span>
-
+      {/* Floating 3-Zone Glass Topbar */}
+      <header className="lh-glass absolute top-3 right-3 left-3 z-20 flex h-12 items-center justify-between gap-3 rounded-2xl border border-border-hairline px-3 shadow-[0_12px_32px_-8px_rgba(0,0,0,0.42)]">
+        {/* Left Zone: Segmented Mode Switch + Tabular Counter Pill */}
+        <div className="flex shrink-0 items-center gap-2.5">
           <div
             role="group"
             aria-label="Graph view mode"
-            className="flex rounded-md border border-border-hairline bg-surface-0 p-0.5 text-[12px]"
+            className="flex rounded-lg border border-border-hairline bg-surface-0/90 p-0.5 text-[12px]"
           >
             <button
               type="button"
               onClick={() => setMode("graph")}
               aria-pressed={mode === "graph"}
               className={cn(
-                "rounded-[5px] px-2.5 py-0.5 font-medium transition-colors",
-                mode === "graph" ? "bg-accent text-fg" : "text-fg-muted hover:text-fg"
+                "rounded-md px-2.5 py-1 font-medium transition-colors",
+                mode === "graph"
+                  ? "bg-surface-3 text-fg"
+                  : "text-fg-muted hover:text-fg"
               )}
             >
               Graph
@@ -792,90 +1183,77 @@ export function GraphWorkspace({
               onClick={() => setMode("chains")}
               aria-pressed={mode === "chains"}
               className={cn(
-                "rounded-[5px] px-2.5 py-0.5 font-medium transition-colors",
-                mode === "chains" ? "bg-accent text-fg" : "text-fg-muted hover:text-fg"
+                "rounded-md px-2.5 py-1 font-medium transition-colors",
+                mode === "chains"
+                  ? "bg-surface-3 text-fg"
+                  : "text-fg-muted hover:text-fg"
               )}
             >
               Chains
             </button>
           </div>
 
-          <span className="hidden font-mono text-[11.5px] text-fg-muted tabular-nums md:inline">
-            {propCount} nodes · {view.chains.length} chains
+          <span className="hidden items-center gap-1.5 rounded-full border border-border-hairline bg-surface-0/70 px-2.5 py-1 font-mono text-[11px] text-fg-muted tabular-nums @[980px]:inline-flex">
+            <span>{propCount} nodes</span>
+            <span aria-hidden="true">·</span>
+            <span>{view.chains.length} chains</span>
           </span>
         </div>
 
-        <div className="flex items-center gap-1.5">
+        {/* Center Zone: Modern Precision Node Search Combobox */}
+        <div className="flex min-w-0 flex-1 items-center justify-center">
           {mode === "graph" ? (
-            <div className="relative flex items-center">
-              <Search
-                className="pointer-events-none absolute left-2.5 h-3.5 w-3.5 text-fg-muted"
-                strokeWidth={1.75}
-                aria-hidden="true"
-              />
-              <input
-                type="search"
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                aria-label="Search knowledge graph nodes"
-                placeholder="Search nodes…"
-                className="h-7 w-40 rounded-md border border-border-hairline bg-surface-0 pl-8 pr-6 text-[12px] text-fg placeholder:text-fg-muted focus:w-52 focus:border-border-strong focus:outline-none sm:w-48"
-              />
-              {search ? (
-                <button
-                  type="button"
-                  onClick={() => setSearch("")}
-                  aria-label="Clear node search"
-                  className="absolute right-1 inline-flex h-5 w-5 items-center justify-center rounded text-fg-muted hover:text-fg"
-                >
-                  <X className="h-3 w-3" strokeWidth={2} aria-hidden="true" />
-                </button>
-              ) : null}
-            </div>
+            <GraphNodeSearch
+              query={search}
+              onQueryChange={setSearch}
+              activeClusterId={effectiveActiveClusterId}
+              onClusterChange={setActiveClusterId}
+              clusters={view.clusters}
+              matchedNodes={matchedNodesList}
+              totalNodeCount={propCount}
+              onFocusNode={focusNodeOnCanvas}
+              onCycleMatch={handleCycleMatch}
+            />
           ) : null}
+        </div>
 
-          {search && matchedNodeIds.size > 0 ? (
-            <span className="rounded bg-amber/15 px-2 py-0.5 font-mono text-[11px] font-medium text-amber tabular-nums">
-              {matchedNodeIds.size} match{matchedNodeIds.size === 1 ? "" : "es"}
-            </span>
-          ) : null}
-
+        {/* Right Zone: Secondary Actions + Settings */}
+        <div className="flex shrink-0 items-center gap-1.5">
           <button
             type="button"
-            onClick={onOpenCodeGraph}
-            className="inline-flex h-7 items-center gap-1.5 rounded-md border border-border-hairline bg-surface-2 px-2.5 text-[12px] font-medium text-fg transition-colors hover:bg-surface-3"
+            onClick={() => void handleImportClick()}
+            aria-label="Import notes into Knowledge Graph"
+            title="Import markdown or text notes"
+            className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-border-hairline bg-surface-2/85 px-2.5 text-[12px] font-medium text-fg transition-colors hover:bg-surface-3"
           >
-            <Code2 className="h-3.5 w-3.5 text-amber" strokeWidth={1.75} aria-hidden="true" />
-            <span className="hidden sm:inline">CodeGraph</span>
+            <FileUp className="h-3.5 w-3.5 text-fg-muted" strokeWidth={1.75} aria-hidden="true" />
+            <span className="hidden @[860px]:inline">Import Notes</span>
           </button>
 
-          <button
-            type="button"
-            onClick={handleImportClick}
-            className="inline-flex h-7 items-center gap-1.5 rounded-md border border-border-hairline bg-surface-2 px-2.5 text-[12px] font-medium text-fg transition-colors hover:bg-surface-3"
-          >
-            <FileUp className="h-3.5 w-3.5" strokeWidth={1.75} aria-hidden="true" />
-            <span className="hidden sm:inline">Import Notes</span>
-          </button>
-
-          {onExportObsidian && (
+          {onExportObsidian ? (
             <button
               type="button"
               onClick={() => void onExportObsidian()}
-              className="inline-flex h-7 items-center gap-1 rounded-md border border-border-hairline bg-surface-2 px-2.5 text-[11.5px] font-medium text-fg-muted hover:bg-surface-3 hover:text-fg"
+              aria-label="Export Knowledge Graph to Obsidian Markdown"
               title="Export Knowledge Graph to Obsidian Markdown (.md)"
+              className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-border-hairline bg-surface-2/85 px-2.5 text-[12px] font-medium text-fg-muted transition-colors hover:bg-surface-3 hover:text-fg"
             >
-              Export .md
+              <Download className="h-3.5 w-3.5" strokeWidth={1.75} aria-hidden="true" />
+              <span className="hidden @[860px]:inline">Export .md</span>
             </button>
-          )}
-          <button
-            type="button"
-            onClick={onOpenSettings}
-            aria-label="Open Settings"
-            className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-border-hairline bg-surface-2 text-fg-muted transition-colors hover:bg-surface-3 hover:text-fg"
-          >
-            <Settings className="h-3.5 w-3.5" strokeWidth={1.75} aria-hidden="true" />
-          </button>
+          ) : null}
+
+          {onOpenSettings ? (
+            <button
+              type="button"
+              onClick={onOpenSettings}
+              aria-label="Open Settings"
+              title="Settings"
+              className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-border-hairline bg-surface-2/85 text-fg-muted transition-colors hover:bg-surface-3 hover:text-fg"
+            >
+              <Settings className="h-3.5 w-3.5" strokeWidth={1.75} aria-hidden="true" />
+            </button>
+          ) : null}
         </div>
       </header>
 
@@ -884,8 +1262,9 @@ export function GraphWorkspace({
         <ChainsTable
           view={view}
           onSelectNode={(nid) => {
-            setMode("graph");
+            pendingFocusNodeIdRef.current = nid;
             setSelectedNodeId(nid);
+            setMode("graph");
           }}
           onDeleteChain={(cid) => void onDeleteTarget(cid)}
         />
@@ -895,6 +1274,7 @@ export function GraphWorkspace({
           aria-label="Interactive knowledge graph canvas"
           className="block h-full w-full cursor-grab active:cursor-grabbing"
           onPointerDown={(e) => {
+            cameraAnimRef.current = null;
             const hit = pickNodeAt(e.clientX, e.clientY);
             e.currentTarget.setPointerCapture(e.pointerId);
             if (hit) {
@@ -975,10 +1355,31 @@ export function GraphWorkspace({
         />
       )}
 
+      {/* Non-Blocking Empty Graph Welcoming Hint */}
+      {mode === "graph" && propCount === 0 ? (
+        <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center px-6 pb-36">
+          <div className="max-w-md rounded-2xl border border-border-hairline bg-surface-2/85 px-6 py-5 text-center backdrop-blur-md">
+            <Network
+              className="mx-auto h-5 w-5 text-amber"
+              strokeWidth={1.75}
+              aria-hidden="true"
+            />
+            <h2 className="mt-2.5 text-[15px] font-semibold tracking-tight text-fg">
+              Your Knowledge Graph is ready
+            </h2>
+            <p className="mt-1.5 text-[12.5px] leading-relaxed text-fg-muted">
+              Type a topic below to start a teaching session, or drag and drop{" "}
+              <span className="font-mono text-[11.5px] text-fg">.md</span> /{" "}
+              <span className="font-mono text-[11.5px] text-fg">.txt</span> notes onto the canvas.
+            </p>
+          </div>
+        </div>
+      ) : null}
+
       {/* Drag & Drop Notes Overlay */}
       {dragOverFile ? (
-        <div className="pointer-events-none absolute inset-0 z-30 flex items-center justify-center border-2 border-dashed border-amber bg-surface-0/80">
-          <div className="rounded-xl border border-border-strong bg-surface-2 px-6 py-4 text-center">
+        <div className="pointer-events-none absolute inset-0 z-30 flex items-center justify-center border-2 border-dashed border-amber bg-surface-0/80 backdrop-blur-xs">
+          <div className="rounded-2xl border border-border-strong bg-surface-2 px-6 py-4 text-center shadow-[0_20px_50px_-12px_rgba(0,0,0,0.5)]">
             <FileUp className="mx-auto h-6 w-6 text-amber" strokeWidth={1.75} aria-hidden="true" />
             <p className="mt-2 text-[14px] font-medium text-fg">
               Drop markdown or text notes to extract into Knowledge Graph
@@ -987,23 +1388,25 @@ export function GraphWorkspace({
         </div>
       ) : null}
 
-      {/* Floating Bottom-Right Zoom Controls */}
+      {/* Floating Top-Right Zoom Controls (aligned cleanly at top-[72px] below header) */}
       {mode === "graph" ? (
         <div
           aria-label="Canvas zoom controls"
           className={cn(
-            "lh-glass absolute bottom-4 z-20 flex items-center gap-1 rounded-lg border border-border-hairline p-1 shadow-[0_8px_24px_rgba(0,0,0,0.45)] transition-all",
-            selectedProposition ? "right-[376px]" : "right-4"
+            "lh-glass absolute top-[72px] z-20 flex items-center gap-0.5 rounded-xl border border-border-hairline p-1 shadow-[0_10px_28px_-8px_rgba(0,0,0,0.45)] transition-[right] duration-200",
+            selectedProposition ? "right-[384px]" : "right-3"
           )}
         >
           <span className="px-2 font-mono text-[11px] text-fg-muted tabular-nums">
             {zoomPct}%
           </span>
+          <span className="mx-0.5 h-4 w-px bg-border-hairline" aria-hidden="true" />
           <button
             type="button"
             onClick={() => zoomAt(1.2)}
             aria-label="Zoom in"
-            className="inline-flex h-7 w-7 items-center justify-center rounded text-fg-muted transition-colors hover:bg-surface-3 hover:text-fg"
+            title="Zoom in"
+            className="inline-flex h-7 w-7 items-center justify-center rounded-lg text-fg-muted transition-colors hover:bg-surface-3 hover:text-fg"
           >
             <Plus className="h-3.5 w-3.5" strokeWidth={2} aria-hidden="true" />
           </button>
@@ -1011,7 +1414,8 @@ export function GraphWorkspace({
             type="button"
             onClick={() => zoomAt(1 / 1.2)}
             aria-label="Zoom out"
-            className="inline-flex h-7 w-7 items-center justify-center rounded text-fg-muted transition-colors hover:bg-surface-3 hover:text-fg"
+            title="Zoom out"
+            className="inline-flex h-7 w-7 items-center justify-center rounded-lg text-fg-muted transition-colors hover:bg-surface-3 hover:text-fg"
           >
             <Minus className="h-3.5 w-3.5" strokeWidth={2} aria-hidden="true" />
           </button>
@@ -1019,7 +1423,8 @@ export function GraphWorkspace({
             type="button"
             onClick={fitView}
             aria-label="Fit graph to view"
-            className="inline-flex h-7 items-center gap-1 rounded px-2 text-[11.5px] font-medium text-fg-muted transition-colors hover:bg-surface-3 hover:text-fg"
+            title="Fit graph to view"
+            className="inline-flex h-7 items-center gap-1 rounded-lg px-2 text-[11.5px] font-medium text-fg-muted transition-colors hover:bg-surface-3 hover:text-fg"
           >
             <Maximize2 className="h-3 w-3" strokeWidth={1.75} aria-hidden="true" />
             <span>Fit</span>
@@ -1036,7 +1441,9 @@ export function GraphWorkspace({
                 setRelayouting(false);
               }
             }}
-            className="inline-flex h-7 items-center gap-1 rounded px-2 text-[11.5px] font-medium text-fg-muted transition-colors hover:bg-surface-3 hover:text-fg disabled:opacity-45"
+            aria-label="Re-layout knowledge graph"
+            title="Re-settle graph layout"
+            className="inline-flex h-7 items-center gap-1 rounded-lg px-2 text-[11.5px] font-medium text-fg-muted transition-colors hover:bg-surface-3 hover:text-fg disabled:cursor-not-allowed disabled:opacity-45"
           >
             <RefreshCw
               className={cn("h-3 w-3", relayouting && "animate-spin")}
@@ -1052,25 +1459,27 @@ export function GraphWorkspace({
       {mode === "graph" ? (
         <div
           className={cn(
-            "pointer-events-none absolute right-4 bottom-4 left-4 z-20 flex justify-center",
-            selectedProposition ? "pr-[360px]" : ""
+            "pointer-events-none absolute right-4 bottom-4 left-4 z-20 flex justify-center transition-[padding] duration-200",
+            selectedProposition ? "pr-[376px]" : ""
           )}
         >
-          <div className="lh-glass pointer-events-auto w-full max-w-[680px] rounded-xl border border-border-strong p-2.5 shadow-[0_12px_32px_rgba(0,0,0,0.55)]">
+          <div className="lh-glass pointer-events-auto w-full max-w-[660px] rounded-2xl border border-border-strong/75 p-2.5 shadow-[0_18px_48px_-12px_rgba(0,0,0,0.52)] transition-[border-color,box-shadow] focus-within:border-amber/65 focus-within:shadow-[0_22px_54px_-12px_rgba(0,0,0,0.6)]">
             <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-1.5">
                 <div
                   role="group"
                   aria-label="Composer mode"
-                  className="flex rounded-md border border-border-hairline bg-surface-0 p-0.5 text-[11.5px]"
+                  className="flex rounded-lg border border-border-hairline bg-surface-0/90 p-0.5 text-[11.5px]"
                 >
                   <button
                     type="button"
                     onClick={() => setComposerMode("teach")}
                     aria-pressed={composerMode === "teach"}
                     className={cn(
-                      "rounded-[5px] px-2.5 py-0.5 font-medium transition-colors",
-                      composerMode === "teach" ? "bg-accent text-fg" : "text-fg-muted hover:text-fg"
+                      "rounded-md px-2.5 py-0.5 font-medium transition-colors",
+                      composerMode === "teach"
+                        ? "bg-surface-3 text-fg"
+                        : "text-fg-muted hover:text-fg"
                     )}
                   >
                     Teach
@@ -1080,8 +1489,10 @@ export function GraphWorkspace({
                     onClick={() => setComposerMode("practice")}
                     aria-pressed={composerMode === "practice"}
                     className={cn(
-                      "rounded-[5px] px-2.5 py-0.5 font-medium transition-colors",
-                      composerMode === "practice" ? "bg-accent text-fg" : "text-fg-muted hover:text-fg"
+                      "rounded-md px-2.5 py-0.5 font-medium transition-colors",
+                      composerMode === "practice"
+                        ? "bg-surface-3 text-fg"
+                        : "text-fg-muted hover:text-fg"
                     )}
                   >
                     Practice
@@ -1089,8 +1500,8 @@ export function GraphWorkspace({
                 </div>
 
                 {attachedRepoPath ? (
-                  <span className="inline-flex items-center gap-1 rounded-md border border-border-hairline bg-surface-2 px-2 py-0.5 font-mono text-[11px] text-fg">
-                    <Code2 className="h-3 w-3 text-amber" strokeWidth={1.75} aria-hidden="true" />
+                  <span className="inline-flex items-center gap-1 rounded-lg border border-border-hairline bg-surface-2/90 pl-2 pr-1 py-0.5 font-mono text-[11px] text-fg">
+                    <Code2 className="h-3 w-3 shrink-0 text-amber" strokeWidth={1.75} aria-hidden="true" />
                     <span className="max-w-[160px] truncate">{attachedRepoPath}</span>
                     {codegraphContext ? (
                       <span className="text-success">+ctx</span>
@@ -1099,7 +1510,7 @@ export function GraphWorkspace({
                       type="button"
                       onClick={onDetachRepo}
                       aria-label="Detach attached CodeGraph repository"
-                      className="ml-0.5 inline-flex h-4 w-4 items-center justify-center rounded text-fg-muted hover:text-fg"
+                      className="inline-flex h-6 w-6 items-center justify-center rounded-md text-fg-muted transition-colors hover:bg-surface-3 hover:text-fg"
                     >
                       <X className="h-3 w-3" strokeWidth={2} aria-hidden="true" />
                     </button>
@@ -1115,8 +1526,12 @@ export function GraphWorkspace({
                   <select
                     id="graph-model-select"
                     value={modelId}
-                    onChange={(e) => setModelId(e.target.value)}
-                    className="h-6 rounded border border-border-hairline bg-surface-0 px-1.5 font-mono text-[11px] text-fg focus:border-border-strong focus:outline-none"
+                    onChange={(e) => {
+                      const nextModelId = e.target.value;
+                      setModelId(nextModelId);
+                      setEffort((cur) => resolveModelEffortChange(nextModelId, cur));
+                    }}
+                    className="h-7 rounded-lg border border-border-hairline bg-surface-0/90 px-2 font-mono text-[11px] text-fg transition-colors hover:border-border-strong focus:border-amber/70 focus:outline-none"
                   >
                     {models.map((m) => (
                       <option key={m.id} value={m.id}>
@@ -1125,21 +1540,38 @@ export function GraphWorkspace({
                     ))}
                   </select>
 
-                  <span className="text-fg-muted">Effort:</span>
                   <label className="visually-hidden" htmlFor="graph-effort-select">
                     Thinking effort
                   </label>
                   <select
                     id="graph-effort-select"
-                    value={effort}
-                    onChange={(e) => setEffort(e.target.value as ThinkingLevel)}
-                    className="h-6 rounded border border-border-hairline bg-surface-0 px-1.5 font-mono text-[11px] text-fg focus:border-border-strong focus:outline-none"
+                    disabled={availableEfforts.length === 0}
+                    value={displayedEffort}
+                    title={
+                      availableEfforts.length === 0
+                        ? "This model manages reasoning effort automatically"
+                        : "Select reasoning effort"
+                    }
+                    onChange={(e) => {
+                      const resolved = resolveEffortModelChange(
+                        modelId,
+                        e.target.value as ThinkingLevel,
+                        models
+                      );
+                      setModelId(resolved.modelId);
+                      setEffort(resolved.effort);
+                    }}
+                    className="h-7 rounded-lg border border-border-hairline bg-surface-0/90 px-2 font-mono text-[11px] text-fg transition-colors hover:border-border-strong focus:border-amber/70 focus:outline-none disabled:cursor-not-allowed disabled:opacity-45"
                   >
-                    {THINKING_LEVELS.map((lvl) => (
-                      <option key={lvl} value={lvl}>
-                        {lvl}
-                      </option>
-                    ))}
+                    {availableEfforts.length === 0 ? (
+                      <option value="auto">Effort: Auto</option>
+                    ) : (
+                      availableEfforts.map((lvl) => (
+                        <option key={lvl} value={lvl}>
+                          Effort: {lvl}
+                        </option>
+                      ))
+                    )}
                   </select>
                 </div>
               ) : null}
@@ -1162,14 +1594,14 @@ export function GraphWorkspace({
                     ? "Start a new learning session or ask about a concept…"
                     : "Enter a topic or concept name to generate practice problems…"
                 }
-                className="max-h-32 min-h-[36px] flex-1 resize-none rounded-lg border border-border-hairline bg-surface-0 px-3 py-2 text-[13.5px] text-fg placeholder:text-fg-muted focus:border-border-strong focus:outline-none"
+                className="max-h-32 min-h-[38px] flex-1 resize-none rounded-xl border border-border-hairline bg-surface-0/90 px-3.5 py-2 text-[13.5px] leading-snug text-fg placeholder:text-fg-muted transition-colors focus:border-amber/60 focus:bg-surface-0 focus:outline-none"
               />
               <button
                 type="button"
                 disabled={!topicText.trim() || submitting}
-                onClick={handleComposerSubmit}
+                onClick={() => void handleComposerSubmit()}
                 aria-label={composerMode === "teach" ? "Start teaching session" : "Generate practice"}
-                className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-lg bg-fg px-3.5 text-[13px] font-semibold text-surface-1 transition-colors hover:bg-white disabled:cursor-not-allowed disabled:opacity-45"
+                className="inline-flex h-[38px] shrink-0 items-center gap-1.5 rounded-xl bg-fg px-4 text-[13px] font-semibold text-surface-1 transition-opacity hover:opacity-90 active:translate-y-[0.5px] disabled:cursor-not-allowed disabled:opacity-45"
               >
                 <Send className="h-3.5 w-3.5" strokeWidth={2} aria-hidden="true" />
                 <span>{composerMode === "teach" ? "Learn" : "Practice"}</span>
@@ -1179,204 +1611,22 @@ export function GraphWorkspace({
         </div>
       ) : null}
 
-      {/* Slide-In Node Inspector Drawer (360px) */}
+      {/* Floating Modern Precision Node Inspector (360px) */}
       {selectedProposition ? (
-        <aside
-          aria-label="Node inspector"
-          className="absolute top-0 right-0 bottom-0 z-30 flex w-[360px] flex-col border-l border-border-hairline bg-surface-2 shadow-[0_12px_32px_rgba(0,0,0,0.55)]"
-        >
-          <div className="flex items-start justify-between gap-3 border-b border-border-hairline px-4 py-3.5">
-            <div className="min-w-0">
-              <h2 className="text-[15px] font-semibold leading-snug text-fg">
-                {selectedProposition.name}
-              </h2>
-              <div className="mt-1 flex flex-wrap items-center gap-1.5">
-                <span className="rounded bg-surface-0 px-1.5 py-0.5 font-mono text-[10.5px] text-fg-muted">
-                  {selectedProposition.id}
-                </span>
-                {selectedCluster ? (
-                  <span
-                    className="inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-[11px] font-medium text-fg"
-                    style={{
-                      backgroundColor: `rgba(${clusterColorForIndex(selectedCluster.colorIdx).rgb.join(",")}, 0.14)`,
-                      border: `1px solid rgba(${clusterColorForIndex(selectedCluster.colorIdx).rgb.join(",")}, 0.35)`,
-                    }}
-                  >
-                    <span
-                      className="h-1.5 w-1.5 rounded-full"
-                      style={{ backgroundColor: clusterColorForIndex(selectedCluster.colorIdx).hex }}
-                    />
-                    <span className="max-w-[160px] truncate">{selectedCluster.label}</span>
-                  </span>
-                ) : null}
-              </div>
-            </div>
-
-            <button
-              type="button"
-              onClick={() => setSelectedNodeId(null)}
-              aria-label="Close node inspector"
-              className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-fg-muted transition-colors hover:bg-surface-3 hover:text-fg"
-            >
-              <X className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
-            </button>
-          </div>
-
-          <div className="min-h-0 flex-1 overflow-y-auto">
-            {/* Statement */}
-            <div className="border-b border-border-hairline px-4 py-3.5">
-              <div className="mb-1.5 font-mono text-[11px] font-medium text-fg-muted">
-                STATEMENT
-              </div>
-              <InlineMathMarkdown content={selectedProposition.statement} />
-              {selectedProposition.aliases && selectedProposition.aliases.length > 0 ? (
-                <div className="mt-2.5 flex flex-wrap gap-1.5">
-                  {selectedProposition.aliases.map((al) => (
-                    <span
-                      key={al}
-                      className="rounded border border-border-hairline bg-surface-0 px-2 py-0.5 text-[11px] text-fg-muted"
-                    >
-                      {al}
-                    </span>
-                  ))}
-                </div>
-              ) : null}
-            </div>
-
-            {/* Implication Chains */}
-            {(connectedChains.incoming.length > 0 || connectedChains.outgoing.length > 0) ? (
-              <div className="border-b border-border-hairline px-4 py-3.5">
-                <div className="mb-2 font-mono text-[11px] font-medium text-fg-muted">
-                  IMPLICATIONS
-                </div>
-                {connectedChains.incoming.length > 0 ? (
-                  <div className="mb-2.5 space-y-1.5">
-                    <div className="text-[11.5px] text-fg-muted">Follows from</div>
-                    {connectedChains.incoming.map((ch) => (
-                      <div
-                        key={ch.id}
-                        className="flex flex-wrap items-center gap-1 rounded-md bg-surface-0 p-2 text-[12px]"
-                      >
-                        {ch.premises.map((pid) => (
-                          <button
-                            key={pid}
-                            type="button"
-                            onClick={() => setSelectedNodeId(pid)}
-                            className="rounded bg-surface-2 px-1.5 py-0.5 text-fg hover:bg-surface-3"
-                          >
-                            {nodeById.get(pid)?.label ?? pid}
-                          </button>
-                        ))}
-                      </div>
-                    ))}
-                  </div>
-                ) : null}
-                {connectedChains.outgoing.length > 0 ? (
-                  <div className="space-y-1.5">
-                    <div className="text-[11.5px] text-fg-muted">Supports</div>
-                    {connectedChains.outgoing.map((ch) => (
-                      <button
-                        key={ch.id}
-                        type="button"
-                        onClick={() => setSelectedNodeId(ch.conclusion)}
-                        className="flex w-full items-center justify-between rounded-md bg-surface-0 px-2.5 py-1.5 text-left text-[12px] text-fg transition-colors hover:bg-surface-3"
-                      >
-                        <span className="truncate">
-                          {nodeById.get(ch.conclusion)?.label ?? ch.conclusion}
-                        </span>
-                        <ArrowRight className="h-3.5 w-3.5 shrink-0 text-fg-muted" aria-hidden="true" />
-                      </button>
-                    ))}
-                  </div>
-                ) : null}
-              </div>
-            ) : null}
-
-            {/* Provenance Sessions */}
-            <div className="px-4 py-3.5">
-              <div className="mb-2 font-mono text-[11px] font-medium text-fg-muted">
-                PROVENANCE
-              </div>
-              {selectedProposition.provenance.length === 0 ? (
-                <p className="text-[12px] text-fg-muted">No recorded provenance.</p>
-              ) : (
-                <div className="space-y-1.5">
-                  {Array.from(new Set(selectedProposition.provenance.map((p) => p.chatId))).map(
-                    (cid) => {
-                      const label = sourceTitles[cid] ?? cid;
-                      const isSession = cid.startsWith("chat_");
-                      return isSession ? (
-                        <button
-                          key={cid}
-                          type="button"
-                          onClick={() => onOpenChat(cid)}
-                          className="flex w-full items-center justify-between rounded-md border border-border-hairline bg-surface-0 px-2.5 py-1.5 text-left text-[12.5px] text-fg transition-colors hover:bg-surface-3"
-                        >
-                          <span className="truncate">{label}</span>
-                          <ArrowRight className="h-3.5 w-3.5 shrink-0 text-fg-muted" aria-hidden="true" />
-                        </button>
-                      ) : (
-                        <div
-                          key={cid}
-                          className="rounded-md border border-border-hairline bg-surface-0 px-2.5 py-1.5 text-[12px] text-fg-muted"
-                        >
-                          {label}
-                        </div>
-                      );
-                    }
-                  )}
-                </div>
-              )}
-            </div>
-          </div>
-
-          <div className="flex flex-col gap-2 border-t border-border-hairline bg-surface-0/60 p-3.5">
-            <div className="grid grid-cols-2 gap-2">
-              <button
-                type="button"
-                onClick={() =>
-                  void onCreateSession(
-                    `Explore ${selectedProposition.name}: ${selectedProposition.statement}`,
-                    modelId,
-                    effort
-                  )
-                }
-                className="inline-flex h-8 items-center justify-center gap-1.5 rounded-md bg-fg px-2.5 text-[12px] font-semibold text-surface-1 transition-colors hover:bg-white"
-              >
-                <MessageSquarePlus className="h-3.5 w-3.5" strokeWidth={1.75} aria-hidden="true" />
-                <span>Explore</span>
-              </button>
-              <button
-                type="button"
-                onClick={() =>
-                  void onPracticeFromNodes(selectedProposition.name, [
-                    {
-                      id: selectedProposition.id,
-                      name: selectedProposition.name,
-                      statement: selectedProposition.statement,
-                    },
-                  ])
-                }
-                className="inline-flex h-8 items-center justify-center gap-1.5 rounded-md border border-border-hairline bg-surface-2 px-2.5 text-[12px] font-medium text-fg transition-colors hover:bg-surface-3"
-              >
-                <FlaskConical className="h-3.5 w-3.5 text-amber" strokeWidth={1.75} aria-hidden="true" />
-                <span>Practice Topic</span>
-              </button>
-            </div>
-            <div className="flex justify-end">
-              <InlineConfirmDelete
-                label={selectedProposition.name}
-                buttonLabel="Delete Node"
-                compact={false}
-                onConfirm={() => {
-                  const idToDelete = selectedProposition.id;
-                  setSelectedNodeId(null);
-                  void onDeleteTarget(idToDelete);
-                }}
-              />
-            </div>
-          </div>
-        </aside>
+        <GraphInspectorPanel
+          selectedProposition={selectedProposition}
+          selectedCluster={selectedCluster}
+          connectedChains={connectedChains}
+          nodeById={nodeById}
+          sourceTitles={sourceTitles}
+          modelId={modelId}
+          effort={effort}
+          onSelectNode={handleInspectorSelectNode}
+          onOpenChat={onOpenChat}
+          onCreateSession={onCreateSession}
+          onPracticeFromNodes={onPracticeFromNodes}
+          onDeleteTarget={onDeleteTarget}
+        />
       ) : null}
     </div>
   );

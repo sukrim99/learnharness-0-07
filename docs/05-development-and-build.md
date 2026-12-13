@@ -86,10 +86,10 @@ Proyek menyediakan dua skrip untuk mempaketkan backend Python, frontend `app/web
 
 ```powershell
 # Via PowerShell (disarankan — otomatis menjalankan unittest sebelum PyInstaller)
-.\build_exe.ps1
+.\scripts\build_exe.ps1
 
 # Atau via Python (langsung build tanpa langkah unittest)
-python build_exe.py
+python scripts/build_exe.py
 ```
 
 **Tahapan yang dilakukan oleh skrip build:**
@@ -97,7 +97,7 @@ python build_exe.py
 2. Memastikan `app/main.py` membaca static asset dari `sys._MEIPASS` dan `app/store/fs_store.py` menyimpan data permanen di `%APPDATA%\LearnHarness\data` saat mode frozen.
 3. Menjalankan `npm run build` di `app/web` untuk menghasilkan `app/web/dist/index.html`.
 4. Menginstal/memutakhirkan `pyinstaller`, `pywebview`, dan `pypdf` di dalam `app\.venv` *(dan khusus `build_exe.ps1`, menjalankan `unittest discover -s app/tests -v`)*.
-5. Menjalankan PyInstaller (`LearnHarness.spec` / CLI flags `--onefile --windowed --collect-all webview --add-data app\web\dist;web/dist`) untuk menghasilkan `dist\LearnHarness.exe`.
+5. Menjalankan PyInstaller (`--onefile --windowed --specpath build --collect-all webview --add-data app\web\dist;web/dist`) untuk menghasilkan `dist\LearnHarness.exe` (atau `--onedir` default pada `scripts/build_exe.py` tanpa `--onefile`).
 
 ---
 
@@ -107,6 +107,6 @@ python build_exe.py
 - **Auto-push Hook:** `core.hooksPath` dikonfigurasi ke `.githooks`, di mana `.githooks/post-commit` otomatis melakukan push saat commit dijalankan di luar lingkungan sandbox.
 - **Sync Script Cepat:**
   ```powershell
-  .\sync_github.ps1 "feat: describe your change"
+  .\scripts\sync_github.ps1 "feat: describe your change"
   ```
-  Script `sync_github.ps1` akan memeriksa status perubahan, melakukan `git add -A`, commit (dengan menonaktifkan sementara double-push hook via `LH_SKIP_AUTO_PUSH=1`), lalu menjalankan `git push origin HEAD`.
+  Script `scripts/sync_github.ps1` akan memeriksa status perubahan, melakukan `git add -A`, commit (dengan menonaktifkan sementara double-push hook via `LH_SKIP_AUTO_PUSH=1`), lalu menjalankan `git push origin HEAD`.

@@ -2,12 +2,12 @@ import { useEffect, useRef, useState } from "react";
 import { Check, Trash2, X } from "lucide-react";
 import { cn } from "../lib/utils";
 
-interface InlineConfirmDeleteProps {
-  label: string;
-  buttonLabel?: string;
-  onConfirm: () => void;
-  className?: string;
-  compact?: boolean;
+export interface InlineConfirmDeleteProps {
+  readonly label: string;
+  readonly buttonLabel?: string;
+  readonly onConfirm: () => void;
+  readonly className?: string;
+  readonly compact?: boolean;
 }
 
 export function InlineConfirmDelete({
@@ -16,7 +16,7 @@ export function InlineConfirmDelete({
   onConfirm,
   className,
   compact = true,
-}: InlineConfirmDeleteProps) {
+}: Readonly<InlineConfirmDeleteProps>) {
   const [confirming, setConfirming] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
 
@@ -45,10 +45,13 @@ export function InlineConfirmDelete({
     return (
       <div
         ref={containerRef}
-        className={cn("inline-flex items-center gap-1 rounded-md bg-surface-3 px-1.5 py-0.5", className)}
+        className={cn(
+          "inline-flex items-center gap-1 rounded-md border border-danger/35 bg-danger/10 px-1.5 py-0.5 transition-colors duration-150",
+          className
+        )}
         onClick={(e) => e.stopPropagation()}
       >
-        <span className="text-[11px] font-medium text-danger select-none">Delete?</span>
+        <span className="select-none text-[11px] font-semibold text-danger">Delete?</span>
         <button
           type="button"
           aria-label={`Confirm delete ${label}`}
@@ -57,7 +60,7 @@ export function InlineConfirmDelete({
             setConfirming(false);
             onConfirm();
           }}
-          className="inline-flex h-6 w-6 items-center justify-center rounded text-danger transition-colors hover:bg-danger/20"
+          className="inline-flex h-6 min-h-[24px] w-6 min-w-[24px] items-center justify-center rounded text-danger transition-colors duration-150 hover:bg-danger/20 active:translate-y-[0.5px]"
         >
           <Check className="h-3.5 w-3.5" strokeWidth={2} aria-hidden="true" />
         </button>
@@ -68,7 +71,7 @@ export function InlineConfirmDelete({
             e.stopPropagation();
             setConfirming(false);
           }}
-          className="inline-flex h-6 w-6 items-center justify-center rounded text-fg-muted transition-colors hover:bg-surface-2 hover:text-fg"
+          className="inline-flex h-6 min-h-[24px] w-6 min-w-[24px] items-center justify-center rounded text-fg-muted transition-colors duration-150 hover:bg-surface-2 hover:text-fg active:translate-y-[0.5px]"
         >
           <X className="h-3.5 w-3.5" strokeWidth={2} aria-hidden="true" />
         </button>
@@ -85,8 +88,10 @@ export function InlineConfirmDelete({
         setConfirming(true);
       }}
       className={cn(
-        "inline-flex min-h-[24px] min-w-[24px] items-center justify-center gap-1.5 rounded-md text-fg-muted transition-colors hover:bg-danger/15 hover:text-danger",
-        compact ? "h-7 w-7" : "h-8 px-2.5 text-[12px] font-medium border border-border-hairline bg-surface-2",
+        "inline-flex min-h-[24px] min-w-[24px] items-center justify-center gap-1.5 rounded-md text-fg-muted transition-colors duration-150 hover:bg-danger/12 hover:text-danger active:translate-y-[0.5px]",
+        compact
+          ? "h-7 w-7"
+          : "h-8 border border-border-hairline bg-surface-2 px-2.5 text-[12px] font-medium",
         className
       )}
     >

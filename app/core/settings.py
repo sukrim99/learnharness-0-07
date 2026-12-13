@@ -54,6 +54,7 @@ FACTORY_SETTINGS: dict[str, Any] = {
     "agent": {
         "graphTools": {"enabled": True},
         "codegraph": {"enabled": True, "defaultRepo": ""},
+        "learningTools": {"docsLookup": True, "obsidianReadOnly": False, "obsidianVaultPath": ""},
     },
     "appearance": {
         "mode": "dark",
@@ -224,6 +225,16 @@ def sanitize_user_settings(raw: Any) -> dict[str, Any] | None:
             if isinstance(a_raw["codegraph"].get("defaultRepo"), str):
                 cg["defaultRepo"] = a_raw["codegraph"]["defaultRepo"].strip()
             a_out["codegraph"] = cg
+        if isinstance(a_raw.get("learningTools"), dict):
+            lt_raw = a_raw["learningTools"]
+            lt_out: dict[str, Any] = {}
+            if isinstance(lt_raw.get("docsLookup"), bool):
+                lt_out["docsLookup"] = lt_raw["docsLookup"]
+            if isinstance(lt_raw.get("obsidianReadOnly"), bool):
+                lt_out["obsidianReadOnly"] = lt_raw["obsidianReadOnly"]
+            if isinstance(lt_raw.get("obsidianVaultPath"), str):
+                lt_out["obsidianVaultPath"] = lt_raw["obsidianVaultPath"].strip()
+            a_out["learningTools"] = lt_out
         if isinstance(a_raw.get("tools"), dict):
             tools_map = {str(k): v for k, v in a_raw["tools"].items() if isinstance(v, bool)}
             if tools_map:

@@ -82,6 +82,13 @@ sequenceDiagram
 - **Guard Windows command-line:** Prompt dipotong aman pada `20_000` karakter agar tidak menabrak batas `CreateProcess` Windows 32 KB.
 - **Delta Prompt Optimization:** Jika `conversationId`, `phase`, dan kondisi turn cocok di `hop == 0`, orchestrator mengirim delta prompt ringkas; bila berubah fase atau `hop > 0`, orchestrator mengirim full prompt beserta system prompt peran aktif (`prober` atau `teacher`).
 
+### Dual-Plane `agy` Isolation Architecture
+
+LearnHarness memisahkan agen pengembangan repositori dari agen runtime pembelajaran pengguna akhir melalui dua plane terisolasi:
+
+- **Dev Plane (`.agents/`):** Digunakan saat pengembangan repositori (`lh-orchestrator`, `lh-backend-engine`, dll., beserta plugin lokal `lh-superpowers` dan `lh-ponytail`).
+- **App Runtime Plane (`app/runtime_agents/.agents/`):** Dibundel ke dalam `LearnHarness.exe` (diakses melalui `sys._MEIPASS / "runtime_agents" / ".agents"`), disinkronkan ke `isolated_empty_cwd()` (`%TEMP%\learnharness_empty_cwd`) dengan pengecualian global dinamis, dan dirutekan per fase/job (`lh-app-prober`, `lh-app-teacher`, `lh-app-coach`, `lh-app-kg-worker`) dengan alat pembelajaran *read-only* yang dikendalikan oleh `agent.learningTools`.
+
 ---
 
 ## 3. Lapisan Modul Backend & Frontend
@@ -117,5 +124,5 @@ sequenceDiagram
 4. **Thread Safety untuk Tkinter:** Pada mode `--legacy-tk`, seluruh callback worker dari background thread harus di-marshal ke main thread via `root.after(...)` dan memeriksa `widget.winfo_exists()` sebelum memodifikasi widget.
 5. **Isolasi Data Uji:** `AppStorage` mendukung parameter `data_dir` (seperti `tempfile.TemporaryDirectory()`) serta environment variable `LH_DATA_DIR` agar pengujian tidak mengotori data live pengguna.
 6. **Batas Direktori Editable vs Read-Only:**
-   - **Editable Application Root:** `app/`, `build_exe.py`, `build_exe.ps1`, `LearnHarness.spec`, `sync_github.ps1`, `README.md`, `docs/`.
+   - **Editable Application Root:** `app/`, `scripts/` (`build_exe.py`, `build_exe.ps1`, `sync_github.ps1`), `setup.cmd`, `setup.ps1`, `README.md`, `docs/`.
    - **Read-Only Harness Outputs (jangan dimodifikasi manual):** `capture/`, `checks/`, `inbox/`, `investigation.cany/`, `pinned/`, `reference/`, `craft.json`, `feed.json`, `usage.json`, `build-activity.log`.
